@@ -204,4 +204,7 @@ test('roster worksheet renders all personal profile fields before attendance dat
   assert.match(source,/const allPeopleFields=\[\.\.\.peopleFields,\.\.\.extraPeopleFields\];/);
   assert.match(source,/table==='people'\?cells\(allPeopleFields\)\+datesCells:cells\(driverFields\)/);
   assert.match(source,/const headings=worksheetFields\(allPeopleFields\)\+dates\.map\(/);
+  assert.match(source,/if\(p\.inactive\)\s*\{\s*inactivePeople\.push\(entry\);\s*continue;\s*\}/);
+  assert.match(source,/worksheetGrid\('people',headings,sections\+inactiveSection,dates\.length>0\)/);
+  assert.match(source,/const orderedDrivers=\[\s*\.\.\.data\.state\.drivers\.filter\(row=>!row\.inactive\),\s*\.\.\.data\.state\.drivers\.filter\(row=>row\.inactive\)\s*\];/);
 });
