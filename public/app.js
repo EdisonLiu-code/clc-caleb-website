@@ -1,4 +1,4 @@
-// 福音車網站畫面與操作。名冊、搭乘確認和輪班由 Excel 提供，司機可查看聯絡資料和開啟導航。
+// 福音車網站畫面與操作。SR 提供輪班，後台維護名單與搭乘確認。
 const icons={
   van:'<path d="M3 17V7a2 2 0 0 1 2-2h10l5 5v7M3 17h2m4 0h6m4 0h2M3 11h17m-6-6v6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>',
   home:'<path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
@@ -34,14 +34,28 @@ const apiOrigin=document.querySelector('meta[name="caleb-api-origin"]')?.content
 const adminOrigin=document.querySelector('meta[name="caleb-admin-origin"]')?.content||'';
 const onPages=Boolean(apiOrigin);
 const inLineBrowser=/\bLine\//i.test(navigator.userAgent);
-const staffLogin=(adminOrigin||'')+'/admin-login'+(inLineBrowser?'?openExternalBrowser=1':'');
+const sitelogin=()=>{
+  if (!onPages) return '/admin-login';
+  if (inLineBrowser) {
+    const url=new URL(location.href);
+    url.searchParams.set('view',url.searchParams.get('view')||'rides');
+    url.searchParams.set('openExternalBrowser','1');
+    return url.href;
+  }
+  const url=new URL('/admin-login',adminOrigin);
+  url.searchParams.set('popup','1');
+  url.searchParams.set('return_to',location.origin+location.pathname);
+  return url.href;
+};
+const loginButton=(label='管理者登入',type='')=>`<a class="button ${type}" data-popup-login href="${esc(sitelogin())}"
+  ${onPages&&!inLineBrowser?'target="caleb-login"':'target="_self"'}>${label}</a>`;
+let loginPopup=null,loginPending=false;
 const readPath=url=>{
   const path=onPages?'/'+(url.searchParams.get('view')||''):url.pathname.replace(/\/$/,'')||'/';
   return path==='/welcome'||path==='/schedule'?'/rides':path;
 };
 const currentPath=()=>readPath(new URL(location.href));
 const pageHref=path=>onPages?(path==='/'?'./':'?view='+encodeURIComponent(path.slice(1))):path;
-const signIn=path=>onPages?staffLogin:'/signin-with-chatgpt?return_to='+encodeURIComponent(path);
 const week=()=>data?.state.weeks.find(w=>w.date===activeWeek);
 const driver=id=>data.state.drivers.find(d=>d.id===id)?.name||'待安排';
 const admin=()=>data?.member.role==='admin';
@@ -66,8 +80,14 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>node.textContent='',4400);
 }
+const publicRoutes=new Set(['/api/public-workspace','/api/public-safety-guide','/api/team-state']);
+function siteFetch(path,options={}) {
+  const openRoute=publicRoutes.has(path)||(path==='/api/intake'&&options.method==='POST');
+  const origin=openRoute?apiOrigin:adminOrigin;
+  return fetch(origin+path,{...options,credentials:onPages?(openRoute?'omit':'include'):'same-origin'});
+}
 async function request(path,options={}) {
-  const response=await fetch(apiOrigin+path,{
+  const response=await siteFetch(path,{
     method:options.method||'GET',
     headers:{...(options.body?{'Content-Type':'application/json'}:{}),...options.headers},
     body:options.body?JSON.stringify(options.body):undefined
@@ -79,20 +99,18 @@ async function request(path,options={}) {
 async function load() {
   try {
     if(location.hash.startsWith('#team=')) history.replaceState({},'',location.pathname+location.search);
-    [data,publicWorkspace]=await Promise.all([
-      onPages?null:request('/api/state').catch(error=>{
-        if(error.status===401||error.status===403) return null;
-        throw error;
-      }),
-      request('/api/public-workspace')
+    const [privateResult,publicResult]=await Promise.allSettled([
+      request('/api/state'),request('/api/public-workspace')
     ]);
-    data??=publicWorkspace;
+    publicWorkspace=publicResult.status==='fulfilled'?publicResult.value:null;
+    data=(privateResult.status==='fulfilled'?privateResult.value:null)??publicWorkspace;
+    if(!data&&publicResult.status==='rejected') throw publicResult.reason;
     loadError=null;
     if(!data) {
       loadError={status:401};
     } else {
       if(!data.state.weeks.some(w=>w.date===activeWeek)) {
-        activeWeek=publicMode()||currentPath()==='/'&&publicWorkspace.state.source?publicWorkspace.state.activeDate:
+        activeWeek=publicMode()||currentPath()==='/'&&publicWorkspace?.state.source?publicWorkspace?.state.activeDate:
           data.state.source?.latestDate||[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date))[0]?.date;
       }
     }
@@ -103,7 +121,7 @@ async function load() {
   render();
 }
 const mainNav=[['/rides','本週接送','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
-const adminNav=[['/roster','長輩名冊','people'],['/drivers','司機名單','van'],['/manage','匯入服事表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
+const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步 SR 服事表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
 const publicNav=[['/about','認識加樂','book'],['/apply','申請接送','van'],['/volunteer','司機報名','user']];
 const pages=[...mainNav,...adminNav,...publicNav];
 function nav(items,path) {
@@ -124,10 +142,10 @@ function shell(path,content) {
     <div class="workspace"><header class="topbar"><div class="crumb">
       ${b('','menu','menu','mobile-menu')}<span>福音車事工</span><span>›</span><strong class="crumb-title">${title}</strong></div>
       <div class="top-actions">${a('返回首頁','home','/','primary')}
-        ${guest?`<a class="button" href="${esc(staffLogin)}" data-popup-login target="${embedded()?'_blank':'_top'}" rel="noopener">管理者登入</a>`:`<details class="account-details"><summary class="account"><span class="avatar">${esc(account.slice(0,1))}</span><span>${esc(account)} · ${labels[role]}</span></summary>
+        ${guest?loginButton():`<details class="account-details"><summary class="account"><span class="avatar">${esc(account.slice(0,1))}</span><span>${esc(account)} · ${labels[role]}</span></summary>
         <div class="account-menu">
         ${admin()&&data.teamLink?b('同工共用連結','copy','team-link','quiet'):''}
-        ${data?.member.loginProvider==='email'?b('登出','user','admin-logout','quiet'):
+        ${['email','google'].includes(data?.member.loginProvider)?b('登出','user','admin-logout','quiet'):
           `<a href="${esc(data?.logoutUrl||'/signout-with-chatgpt?return_to=%2Fwelcome')}" target="_top" class="button quiet">登出</a>`}</div></details>`}</div>
     </header>${guest?`<nav class="workspace-nav actions" aria-label="福音車功能">${mainNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'')).join('')}</nav>`:''}<main${path==='/rides'?' class="rides-main"':''}>${content}</main>
     <footer class="workspace-footer actions">${publicNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'quiet')).join('')}</footer></div></div>`;
@@ -258,6 +276,7 @@ function ridesPage() {
   const w=week(),list=trips();
   if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
   if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
+  if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
   const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
@@ -278,7 +297,7 @@ function ridesPage() {
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
   return heading('本週接送',toDate(w.date),selectWeek())+browserHint+tabs+
-    `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div></div>
+    `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
         const r=w.rides.find(x=>x.personId===p.id);
@@ -369,65 +388,261 @@ function safety() {
   const guide=safetyInfo;
   if(!guide) return heading('駕駛安全','教會福音車管理及使用辦法')+
     empty(safetyLoadError?'暫時無法讀取駕駛安全文件。':'正在讀取駕駛安全文件…');
-  const pdf=guide.contacts?`<a class="button" href="/api/safety-guide.pdf" target="_blank" rel="noopener">${icon('book')} 開啟訓練原檔（PDF）</a>`:'';
+  const pdf=guide.contacts?b('開啟訓練原檔（PDF）','book','safety-pdf'):'';
   return heading('駕駛安全','教會福音車管理及使用辦法｜'+esc(guide.date)+'更新',pdf)+
     (guide.contacts?`<div class="panel notice">${icon('info')}<div><h3>用車窗口</h3><p>教會統編 ${esc(guide.taxId)}</p>
     <div class="actions safety-contacts">${guide.contacts.map(c=>phoneLink(c.phone,c.name)).join('')}</div></div></div>`:'')+
     `<div class="panel safety-guide">${guide.sections.map((section,index)=>`<details ${index===0?'open':''}><summary>${esc(section.title)}</summary>
     <ul>${section.lines.map(line=>'<li>'+esc(line)+'</li>').join('')}</ul></details>`).join('')}</div>`;
 }
-function roster() {
-  return heading('長輩名冊','名冊依《加樂服事表》的「長輩接送」工作表顯示。',a('更新 Excel','box','/manage','primary'))+
-  `<div class="table-wrap"><table><thead><tr><th scope="col">編號</th><th>長輩</th><th>狀態</th><th>參考搭車時間</th><th>上車時間</th><th>上車點</th><th>住家地址</th><th>電話</th><th>接送資訊</th></tr></thead><tbody>
-  ${[...data.state.people].sort((a,b)=>Number(Boolean(a.inactive))-Number(Boolean(b.inactive))).map((p,index)=>`<tr class="${p.inactive?'inactive-rider':''}"><td class="roster-number">${p.inactive?'':index+1}</td><td><strong>${esc(p.name)}</strong></td>
-  <td>${p.inactive?badge('暫停搭車'):badge('每週確認','green')}</td>
-  <td>${esc(p.referenceTime||'—')}</td><td>${esc(p.pickupTime||'—')}</td><td>${esc(pickupDisplay(p)||'—')}</td><td>${esc(p.home||'—')}</td>
-  <td>${esc([p.phone,p.landline].filter(Boolean).join(' / ')||'—')}</td><td>${b('查看','user','stop','',p.id+'|out')}</td></tr>`).join('')}</tbody></table></div>`;
+const peopleFields=[
+  ['referenceTime','參考時間',5],['weekTime','本週時間',5],['name','姓名',60],['phone','手機',80],
+  ['landline','市內電話',80],['home','地址',250],['note','注意事項',800]
+];
+const extraPeopleFields=[['pickup','上車點地址',180],['companion','隨行人員',120],['defaultTrip','預設趟次'],['inactive','暫停搭車']];
+const driverFields=[
+  ['status','狀態',120],['name','姓名',60],['group','小組',80],['phone','手機',80],['model','車款',120],
+  ['email','email',160],['note','備註',300],['plates','車牌',120],['inactive','暫停服事']
+];
+let dispatchQuarter='',dispatchYear='',dispatchPreview=null,dispatchGrid=null;
+const quarterKey=date=>date.slice(0,4)+'-Q'+Math.ceil(Number(date.slice(5,7))/3);
+const dispatchDefault=()=>{
+  const today=quarterKey(taipeiToday());
+  return data.state.source?.quarter||[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date))
+    .filter(w=>w.date>=taipeiToday()).map(w=>quarterKey(w.date)).at(-1)||today;
+};
+const worksheetTabs=path=>'<nav class="actions worksheet-tabs" aria-label="名單頁籤">'+
+  [['/roster','長輩接送'],['/drivers','司機名單']].map(([href,label])=>a(label,null,href,href===path?'primary':'')).join('')+'</nav>';
+const dispatchTripOptions=()=>[...new Map(data.state.weeks.flatMap(w=>w.trips).map(t=>[t.id,t])).values()];
+function optionList(items,value) {
+  return items.map(([id,label])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(label)+'</option>').join('');
 }
-// 管理員可依 Excel 查看現行與灰底暫停服事的司機資料，保留原始列序。
+function dispatchRow(table,row,dates=[], selected='') {
+  const rides=table==='people'?dates.map(w=>w.rides.find(r=>r.personId===row.id)):[];
+  const cells=(fields)=>fields.map(([key,label,max])=>{
+    const value=key==='weekTime'?rides[dates.findIndex(w=>w.date===selected)]?.time||'':row[key]??'';
+    const name=esc(label+' '+(row.name||'新列'));
+    const base=' data-field="'+key+'" aria-label="'+name+'"';
+    if(key==='inactive') return '<td><input type="checkbox"'+base+(value?' checked':'')+'></td>';
+    if(key==='defaultTrip') return '<td><select'+base+'>'+optionList([['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],value)+'</select></td>';
+    return '<td><input type="text"'+base+' maxlength="'+max+'" value="'+esc(value)+'"></td>';
+  }).join('');
+  const datesCells=dates.map((w,i)=>{
+    const ride=rides[i];
+    const value=ride?.status==='confirmed'?String(Math.max(ride.outCount,ride.backCount)):
+      ride?.status==='absent'?'0':ride?.status==='self'?'自行':'';
+    return '<td class="worksheet-date'+(w.date===selected?' selected-date':'')+'"><input type="text" maxlength="4" data-date="'+w.date+'"'+
+      ' aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘人數')+'" value="'+esc(value)+'"'+(w.paused?' disabled':'')+'>'+
+      (ride||!w.paused?'<button class="worksheet-detail" type="button" data-action="worksheet-ride" data-value="'+esc(row.id+'|'+w.date)+'" aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘明細')+'"'+(w.paused?' disabled':'')+'>⋯</button>':'')+'</td>';
+  }).join('');
+  return '<tr data-id="'+esc(row.id)+'"'+(row.inactive?' class="worksheet-inactive"':'')+'>'+
+    (table==='people'?cells(peopleFields)+datesCells+cells(extraPeopleFields):cells(driverFields))+'</tr>';
+}
+function worksheetFields(fields) {
+  return fields.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('');
+}
+function roster() {
+  const initial=dispatchDefault();
+  dispatchYear ||= initial.slice(0,4);
+  dispatchQuarter ||= initial.slice(-2);
+  const key=dispatchYear+'-'+dispatchQuarter;
+  const dates=data.state.weeks.filter(w=>quarterKey(w.date)===key).sort((a,b)=>a.date.localeCompare(b.date));
+  const selected=dates.some(w=>w.date===activeWeek&&!w.paused)?activeWeek:
+    [...dates].reverse().find(w=>!w.paused&&w.date<=taipeiToday())?.date||dates.find(w=>!w.paused)?.date||'';
+  const years=[...new Set([taipeiToday().slice(0,4),String(Number(taipeiToday().slice(0,4))+1),...data.state.weeks.map(w=>w.date.slice(0,4))])].sort();
+  const titles=dispatchTripOptions();
+  const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
+  const groups=new Map();
+  for(const p of data.state.people) {
+    const trip=p.defaultTrip??historical.flatMap(w=>w.rides).find(r=>r.personId===p.id&&(r.outTrip||r.backTrip));
+    const id=typeof trip==='string'?trip:trip?.outTrip||trip?.backTrip||'';
+    if(!groups.has(id)) groups.set(id,[]);
+    groups.get(id).push({...p,defaultTrip:id});
+  }
+  const headings=worksheetFields(peopleFields)+dates.map(w=>'<th scope="col" class="'+(w.date===selected?'selected-date':'')+
+    '">'+esc(w.date.slice(5).replace('-','/'))+(w.paused?'<br>休會':'')+'</th>').join('')+worksheetFields(extraPeopleFields);
+  const labels=[['church','教會車－長輩接送'],['private','自用車－長輩接送'],['other','未分趟']];
+  const span=peopleFields.length+dates.length+extraPeopleFields.length;
+  dispatchGrid={table:'people',dates,selected};
+  const sections=labels.map(([section,label])=>{
+    const ids=[...groups.keys()].filter(id=>section==='other'?!/^(church|private)-/.test(id):id.startsWith(section+'-')).sort((a,b)=>titles.findIndex(t=>t.id===a)-titles.findIndex(t=>t.id===b));
+    if(section==='other'&&!ids.length) return '';
+    return '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'">'+label+'</th></tr>'+
+      ids.map(id=>'<tr class="worksheet-section"><th scope="rowgroup" colspan="'+span+'">'+esc(titles.find(t=>t.id===id)?.name||'未分趟')+'</th></tr>'+
+        groups.get(id).map(p=>dispatchRow('people',p,dates,selected)).join('')).join('');
+  }).join('');
+  return heading('長輩接送','每週日期欄輸入搭乘人數，0 表示不搭，留空表示待確認。')+worksheetTabs('/roster')+
+    '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
+    '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
+    (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
+    '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步 SR 服事表」讀取班表。</p>':'')+
+    worksheetGrid('people',headings,sections);
+}
 function driverRoster() {
-  const drivers=[...data.state.drivers].sort((a,b)=>Number(Boolean(a.inactive))-Number(Boolean(b.inactive)));
-  const current=drivers.filter(d=>!d.inactive).length;
-  return heading('司機名單','依 Excel 顯示，現行 '+current+' 位，暫停服事 '+(drivers.length-current)+' 位。',a('更新 Excel','box','/manage','primary'))+
-    `<div class="table-wrap"><table><thead><tr><th>司機</th><th>狀態</th><th>小組</th><th>電話</th><th>車牌</th><th>車款／型號</th><th>電子郵件</th><th>備註</th></tr></thead><tbody>
-    ${drivers.map(d=>`<tr class="${d.inactive?'inactive-rider':''}"><td><strong>${esc(d.name)}</strong></td>
-    <td>${d.inactive?badge(d.status||'暫停服事'):badge('現行司機','green')}</td>
-    <td>${esc(d.group||'—')}</td><td>${esc(d.phone||'—')}</td>
-    <td>${esc(d.plates||'—')}</td><td>${esc(d.model||'—')}</td><td>${esc(d.email||'—')}</td><td>${esc(d.note||'—')}</td></tr>`).join('')}</tbody></table></div>`;
+  dispatchGrid={table:'drivers'};
+  return heading('司機名單','編輯司機聯絡資料與車輛資料。每週實際排班由 SR 服事表同步。')+worksheetTabs('/drivers')+
+    worksheetGrid('drivers',worksheetFields(driverFields),data.state.drivers.map(row=>dispatchRow('drivers',row)).join(''));
+}
+function worksheetGrid(table,head,rows) {
+  return '<form id="dispatch-grid" data-table="'+table+'"><div class="actions worksheet-tools">'+
+    '<button class="button" type="button" data-action="worksheet-add">新增一列</button>'+
+    '<button class="button primary" type="submit">儲存變更</button><span data-grid-status role="status" aria-live="polite"></span></div>'+
+    '<div class="table-wrap worksheet-wrap"><table class="worksheet worksheet-'+table+'"><thead><tr>'+head+
+    '</tr></thead><tbody>'+rows+'</tbody></table></div></form>';
+}
+function worksheetDirty(form=document.querySelector('#dispatch-grid')) {
+  return !!form&&[...form.querySelectorAll('input,select')].some(el=>el.type==='checkbox'?el.checked!==el.defaultChecked:
+    el.tagName==='SELECT'?el.value!==[...el.options].find(o=>o.defaultSelected)?.value:el.value!==el.defaultValue);
+}
+function worksheetTime(value) {
+  const text=value.trim().normalize('NFKC');
+  return /^\d:\d{2}$/.test(text)?'0'+text:text;
+}
+function parseWorksheetRide(value, before, person, w) {
+  const text=value.trim().normalize('NFKC');
+  if(text&&!/^\d+$/.test(text)&&!['自行','自行前往','請假','不搭'].includes(text)) throw Error('日期欄請輸入 0–13、留空，或填「自行」。');
+  const quantity=/^\d+$/.test(text)?Number(text):0;
+  if(quantity>13) throw Error('搭乘人數最多 13 位。');
+  const status=quantity?'confirmed':!text?'pending':text.startsWith('自行')?'self':'absent';
+  const trip=w.trips.find(t=>t.id===person.defaultTrip)?.id;
+  const outTrip=quantity?(before?.outTrip||(!before?.backTrip?trip:'')):'';
+  const backTrip=quantity?(before?.backTrip||(!before?.outTrip?trip:'')):'';
+  if(quantity&&!outTrip&&!backTrip) throw Error(person.name+' '+w.date+' 請先設定預設趟次，或在該日期的「⋯」設定去程／回程。');
+  const companions=Math.max(0,quantity-1);
+  return {...{time:'',pickup:'',dropoff:'',note:''},...before,personId:person.id,status,outTrip:outTrip||'',backTrip:backTrip||'',
+    outCount:outTrip?quantity:0,backCount:backTrip?quantity:0,outCompanions:outTrip?companions:0,backCompanions:backTrip?companions:0,
+    outCompanion:outTrip&&companions?before?.outCompanion||person.companion||'':'',
+    backCompanion:backTrip&&companions?before?.backCompanion||person.companion||'':''};
+}
+async function saveWorksheet(form) {
+  const button=form.querySelector('[type="submit"]');
+  const message=form.querySelector('[data-grid-status]');
+  const view=dispatchGrid;
+  button.disabled=true;
+  try {
+    const rows=[], rides=new Map();
+    for(const tr of form.querySelectorAll('[data-id]')) {
+      const id=tr.dataset.id;
+      const original=data.state[view.table].find(p=>p.id===id);
+      const row={...original,id};
+      let changed=false,weekTime;
+      for(const input of tr.querySelectorAll('[data-field]')) {
+        const field=input.dataset.field;
+        const value=input.type==='checkbox'?input.checked:input.value.trim();
+        const old=input.type==='checkbox'?input.defaultChecked:
+          input.tagName==='SELECT'?[...input.options].find(o=>o.defaultSelected)?.value:input.defaultValue;
+        if(field==='weekTime') {
+          if(value!==old) weekTime=worksheetTime(value);
+        } else if(field==='defaultTrip') {
+          row[field]=value;
+          changed ||= value!==old;
+        } else if(value!==old||!original) {
+          row[field]=field==='referenceTime'?worksheetTime(value):value;
+          changed ||= value!==old;
+        }
+      }
+      if(!original&&!changed&&weekTime===undefined&&![...tr.querySelectorAll('[data-date]')].some(el=>el.value)) continue;
+      if(!row.name) throw Error('每一列都要填寫姓名。');
+      if(changed||!original) {
+        if(view.table==='people') {
+          row.pickupNav=row.pickup!==original?.pickup?(row.pickup||''):row.pickupNav||'';
+          if(row.pickup!==original?.pickup) row.pickupLabel='';
+          row.pickup??='';
+        }
+        rows.push(row);
+      }
+      for(const input of tr.querySelectorAll('[data-date]')) {
+        const {date}=input.dataset;
+        if(input.disabled || (input.value===input.defaultValue&&(date!==view.selected||weekTime===undefined))) continue;
+        const w=view.dates.find(w=>w.date===date);
+        const before=w.rides.find(r=>r.personId===id);
+        const ride=input.value!==input.defaultValue||!before?parseWorksheetRide(input.value,before,row,w):{...before};
+        if(date===view.selected&&weekTime!==undefined) ride.time=weekTime;
+        if(!rides.has(date)) rides.set(date,[]);
+        rides.get(date).push(ride);
+      }
+    }
+    if(!rows.length&&!rides.size) {message.textContent='沒有需要儲存的變更。';return;}
+    await request('/api/dispatch-roster',{method:'PUT',body:{list:view.table,revision:data.revision,rows,
+      rides:[...rides].map(([date,rows])=>({date,rows}))}});
+    await load();
+    toast('已儲存。');
+  } catch(error) {message.textContent=error.message;}
+  finally {button.disabled=false;}
+}
+function editWorksheetRide(value) {
+  if(worksheetDirty()) throw Error('請先儲存工作表變更，再開啟搭乘明細。');
+  const [id,date]=value.split('|');
+  const p=data.state.people.find(row=>row.id===id);
+  const w=data.state.weeks.find(row=>row.date===date&&!row.paused);
+  if(!p||!w) throw Error('請先將這一列存入名單。');
+  const r=w.rides.find(row=>row.personId===id)||{personId:id,status:'pending',outTrip:'',backTrip:'',time:'',pickup:'',dropoff:'',note:'',outCount:0,backCount:0};
+  const field=(key,label,max)=>'<label>'+label+'<input name="'+key+'" maxlength="'+max+'" value="'+esc(r[key]||'')+'"></label>';
+  const leg=(key,title)=>'<label>'+title+'趟次<select name="'+key+'Trip">'+optionList([['','不安排'],...w.trips.map(t=>[t.id,t.name])],r[key+'Trip'])+
+    '</select></label>'+field(key+'Count',title+'人數',2)+field(key+'Companion',title+'隨行人員',120);
+  showDialog(p.name+' '+date+' 搭乘明細',
+    '<label>搭乘狀態<select name="status">'+optionList(Object.entries(statuses).map(([id,[label]])=>[id,label]),r.status)+'</select></label>'+
+    field('time','本週時間',5)+leg('out','去程')+leg('back','回程')+field('pickup','臨時上車地址',180)+
+    field('dropoff','臨時下車地址',180)+field('note','本週備註',240),
+    async values=>{
+      const ride={...r,...values,time:worksheetTime(values.time)};
+      for(const key of ['out','back']) {
+        if(ride.status!=='confirmed') ride[key+'Trip']='';
+        ride[key+'Count']=ride[key+'Trip']?Number(ride[key+'Count']):0;
+        ride[key+'Companions']=Math.max(0,ride[key+'Count']-1);
+        if(!ride[key+'Companions']) ride[key+'Companion']='';
+      }
+      if(ride.status==='confirmed'&&!ride.outTrip&&!ride.backTrip) throw Error('請至少選擇一個去程或回程趟次。');
+      await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[],rides:[{date,rows:[ride]}]}});
+      await load();
+      return '已儲存搭乘明細。';
+    });
 }
 function manage() {
   const source=data.state.source;
-  return heading('匯入服事表','儲存 Google 雲端服事表連結，更新檔案後按「從雲端更新」。')+
-    `<section class="panel"><div class="section-head"><div><h2>目前使用的服事表</h2>
-      <p class="muted">${source?esc(source.fileName):'尚未匯入'}</p></div>${badge(source?'已同步':'待匯入',source?'green':'amber')}</div>
-      ${source?`<p>最新搭乘確認日期　${esc(source.latestDate||'尚未確認')}</p>
-        <p class="muted small">上次同步　${esc(new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'}).format(new Date(source.importedAt)))}</p>`:''}
-    </section>
-    <section class="panel"><h2>Google 雲端服事表</h2>
-      <p class="muted excel-help">請貼上最新加樂服事表雲端連結</p>
-      <form id="excel-sync"><label>Google 雲端檔案連結<input required name="url" type="url" maxlength="2000" placeholder="貼上 Google 雲端檔案連結" value="${esc(source?.cloudUrl||'')}"></label>
-      <p id="excel-status" class="form-error" role="status"></p>
-      <div class="form-foot"><button type="submit" class="button primary">${icon('box')}${source?.cloudUrl?'從雲端更新':'儲存連結並更新'}</button></div></form>
-    </section>`;
+  return heading('同步 SR 服事表','從 SR 確認版讀取每週司機、車輛及休會日期。')+
+    '<section class="panel"><form id="sr-sync"><label>季度 <input name="quarter" required value="'+esc(source?.quarter||dispatchDefault())+
+    '" pattern="20[0-9]{2}-Q[1-4]" placeholder="2027-Q1"></label><p data-sr-status role="status"></p>'+
+    '<button type="submit" class="button primary">預覽 SR 班表</button></form>'+
+    (source?.syncedAt?'<p class="muted">上次同步 '+esc(new Date(source.syncedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))+'</p>':'')+
+    (dispatchPreview?'<div class="sr-preview"><h2>'+esc(dispatchPreview.quarter)+' 班表預覽</h2>'+
+      (dispatchPreview.issues.length?'<ul>'+dispatchPreview.issues.map(issue=>'<li>'+esc(issue)+'</li>').join('')+'</ul>':
+        '<button class="button primary" type="button" data-action="apply-sr">套用班表</button>')+
+      '<div class="table-wrap"><table><thead><tr><th>日期</th><th>接送趟次與司機</th></tr></thead><tbody>'+
+      dispatchPreview.changes.map(w=>'<tr><td>'+w.date+'</td><td>'+(w.paused?'休會':w.trips.map(t=>esc(t.name+' · '+t.vehicle+' · '+driver(t.driverId))).join('<br>')||'待安排')+
+        '</td></tr>').join('')+'</tbody></table></div></div>':'')+'</section>';
 }
-
-async function syncWorkbook(form) {
-  const status=form.querySelector('#excel-status');
-  const submit=form.querySelector('button[type="submit"]');
-  status.textContent='正在讀取雲端服事表…';
-  submit.disabled=true;
+async function previewSr(form) {
+  const status=form.querySelector('[data-sr-status]');
+  const button=form.querySelector('[type="submit"]');
+  const quarter=form.elements.quarter.value.trim().toUpperCase();
+  status.textContent='正在讀取 SR…';
+  button.disabled=true;
+  form.parentElement.querySelector('.sr-preview')?.remove();
+  dispatchPreview=null;
   try {
-    const result=await request('/api/excel-link',{method:'POST',body:{url:form.elements.url.value.trim()}});
-    activeWeek=result.latestDate||undefined;
-    selectedTrip=null;
-    await load();
-    toast('已從雲端更新 '+result.weeks+' 週的資料。');
+    const result=await request('/api/sr-dispatch',{method:'POST',body:{quarter,action:'preview'}});
+    dispatchPreview={...result,quarter};
+    render();
   } catch(error) {status.textContent=error.message;}
-  finally {submit.disabled=false;}
+  finally {button.disabled=false;}
+}
+async function applySr() {
+  const {quarter,revision,previewToken}=dispatchPreview;
+  const button=document.querySelector('[data-action="apply-sr"]');
+  button.disabled=true;
+  try {
+    const result=await request('/api/sr-dispatch',{method:'POST',body:{quarter,revision,previewToken,action:'apply'}});
+    dispatchPreview=null;
+    dispatchYear=quarter.slice(0,4);
+    dispatchQuarter=quarter.slice(-2);
+    await load();
+    toast('已同步 '+result.weeks+' 個日期。');
+  } finally {button.disabled=false;}
 }
 let membersCache=null,intakeCache=null;
 function members() {
-  return heading('管理人員權限','管理員可使用此處登記的 Gmail 登入後台。',b('新增帳號','plus','member','primary'))+
+  return heading('管理人員權限','新增帳號後，對方可使用登記的 Google 帳號登入網站。',b('新增帳號','plus','member','primary'))+
     (membersCache?`<div class="table-wrap"><table><thead><tr><th>姓名</th><th>登入電郵</th><th>角色</th><th>綁定司機</th><th>操作</th></tr></thead><tbody>
     ${membersCache.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${badge(labels[m.role],'purple')}</td><td>${m.driver_id?esc(driver(m.driver_id)):'—'}</td>
     <td>${b('編輯','edit','member','',m.email)}${m.email!==membersCache.self?b('移除',null,'remove-member','danger',m.email):''}</td></tr>`).join('')}</tbody></table></div>`:empty('正在讀取同工帳號…'))+
@@ -469,17 +684,16 @@ function render() {
   }
   if(!data) {
     const message=loadError?.message||'登入後即可查看你的接送安排。';
-    const needsAuth=!loadError||loadError.status===401;
-    app.innerHTML=`<div class="public-shell"><header class="public-nav">${brand()}${a('團契首頁','home','/')}</header>
+    app.innerHTML=`<div class="public-shell"><header class="public-nav">${brand()}<div class="actions">${a('返回首頁','home','/')}${loginButton()}</div></header>
       <main><section class="panel sign-in"><h1>福音車同工專區</h1><p>${esc(message)}</p>
-      ${needsAuth&&!onPages?`<a class="button primary" href="${signIn(path)}" data-popup-login target="${embedded()?'_blank':'_top'}" rel="noopener">登入同工專區</a>`:b('重新載入',null,'reload','primary')}</section></main></div>`;
+      ${b('重新載入',null,'reload','primary')}</section></main></div>`;
     return;
   }
   const screens={'/':ridesPage,'/rides':ridesPage,'/shifts':shifts,'/safety':safety,'/roster':roster,'/drivers':driverRoster,'/manage':manage,'/members':members,'/intake':intake};
   const protectedPage=adminNav.some(row=>row[0]===path);
   if(protectedPage&&!admin()) {
     app.innerHTML=shell(path,heading('管理後台','請使用管理者帳號登入。')+
-      `<a class="button primary" href="${esc(staffLogin)}" data-popup-login target="${embedded()?'_blank':'_top'}" rel="noopener">登入後台</a>`);
+      loginButton('登入後台','primary'));
     return;
   }
   app.innerHTML=shell(path==='/'?'/rides':path,screens[path]?.()||empty('找不到此頁面。'));
@@ -503,8 +717,8 @@ async function refreshExtra(path=currentPath()) {
   }
 }
 function navigate(path) {
-  if(data&&((publicMode()&&path==='/rides')||(path==='/'&&publicWorkspace.state.source))&&activeWeek!==publicWorkspace.state.activeDate) {
-    activeWeek=publicWorkspace.state.activeDate;
+  if(data&&((publicMode()&&path==='/rides')||(path==='/'&&publicWorkspace?.state.source))&&activeWeek!==publicWorkspace?.state.activeDate) {
+    activeWeek=publicWorkspace?.state.activeDate;
     selectedTrip=null;
   }
   if(currentPath()!==path) history.pushState({},'',pageHref(path));
@@ -578,7 +792,7 @@ function editMember(email) {
   const m=membersCache?.members.find(item=>item.email===email);
   showDialog(m?'編輯同工帳號':'新增同工帳號',
     input('顯示姓名','name',m?.name,{required:true,max:60})+
-    (m?`<label>登入電郵<input type="email" name="email" value="${esc(m.email)}" readonly></label>`:input('登入電郵','email','',{type:'email',required:true,max:160}))+
+    (m?`<label>Google 帳號信箱<input type="email" name="email" value="${esc(m.email)}" readonly></label>`:input('Google 帳號信箱','email','',{type:'email',required:true,max:160}))+
     select('網站角色','role',Object.entries(labels),m?.role||'coordinator')+
     select('綁定司機（僅司機角色）','driver_id',[['','未綁定'],...data.state.drivers.map(d=>[d.id,d.name])],m?.driver_id),
     async fields=>{
@@ -603,6 +817,29 @@ function openApply(kind) {
     async fields=>{await request('/api/intake',{method:'POST',body:{...fields,kind}});return '已送出，同工會與你聯絡。';},'送出申請');
 }
 const actions={
+  'safety-pdf':async()=>{
+    const response=await siteFetch('/api/safety-guide.pdf');
+    if(!response.ok) throw Error('請重新登入後查看訓練原檔。');
+    const file=URL.createObjectURL(await response.blob());
+    const link=document.createElement('a');
+    link.href=file;
+    link.download='CLC-driving-guide.pdf';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(file),30_000);
+  },
+  'worksheet-add':()=>{
+    const table=document.querySelector('#dispatch-grid');
+    const row=dispatchRow(dispatchGrid.table,{id:crypto.randomUUID()},dispatchGrid.dates,dispatchGrid.selected);
+    table.querySelector('tbody').insertAdjacentHTML('beforeend',row);
+    table.querySelector('tbody tr:last-child input[data-field="name"]').focus();
+  },
+  'worksheet-ride':editWorksheetRide,
+  'dispatch-quarter':q=>{
+    if(worksheetDirty()) throw Error('請先儲存變更，再切換季度。');
+    dispatchQuarter=q;
+    render();
+  },
+  'apply-sr':applySr,
   menu:()=>document.querySelector('.side').classList.toggle('open'),
   reload:load,
   trip:id=>{selectedTrip=id;navigate('/rides');},
@@ -625,7 +862,11 @@ const actions={
   actual:editActual,member:editMember,'remove-member':removeMember,apply:openApply,
   'admin-logout':async()=>{
     const {url}=await request('/api/admin-logout',{method:'POST',body:{}});
-    location.assign(url);
+    if(!onPages) return location.assign(url);
+    data=null;
+    membersCache=intakeCache=safetyInfo=dispatchPreview=guestPickup=null;
+    navigate('/rides');
+    await load();
   },
   'intake-status':async id=>{
     const item=intakeCache.items.find(row=>row.id===id);
@@ -635,10 +876,27 @@ const actions={
   }
 };
 app.addEventListener('click',async event=>{
+  const login=event.target.closest('a[data-popup-login]');
+  if(login&&onPages&&inLineBrowser) {
+    toast('如果 LINE 沒有跳轉，請從「⋯」選單選擇「在瀏覽器開啟」。');
+    return;
+  }
+  if(login&&onPages&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0) {
+    event.preventDefault();
+    if(loginPending) return;
+    loginPopup=window.open(login.href,'caleb-login','popup=yes,width=520,height=660');
+    if(!loginPopup) toast('請允許彈出視窗後，重新點「管理者登入」。');
+    return;
+  }
   const link=event.target.closest('a[data-nav]');
   if(link&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0) {
     event.preventDefault();
     const path=readPath(new URL(link.href));
+    if(path!==currentPath()&&worksheetDirty()) {toast('請先儲存工作表變更。');return;}
+    if(currentPath()==='/rides'&&path==='/roster'&&activeWeek) {
+      dispatchYear=activeWeek.slice(0,4);
+      dispatchQuarter=quarterKey(activeWeek).slice(-2);
+    }
     if(isPickupPath(path)) selectedTrip=null;
     navigate(path);
     return;
@@ -648,48 +906,77 @@ app.addEventListener('click',async event=>{
   try {await actions[button.dataset.action]?.(button.dataset.value);} catch(error) {toast(error.message);}
 });
 app.addEventListener('submit',event=>{
-  if(event.target.id!=='excel-sync') return;
+  if(event.target.id==='dispatch-grid') {
+    event.preventDefault();
+    saveWorksheet(event.target);
+  }
+  if(event.target.id==='sr-sync') {
+    event.preventDefault();
+    previewSr(event.target);
+  }
+});
+app.addEventListener('paste',event=>{
+  const input=event.target.closest('#dispatch-grid input[type="text"]');
+  const text=event.clipboardData?.getData('text/plain');
+  if(!input||!text||!/[\t\n]/.test(text)) return;
   event.preventDefault();
-  syncWorkbook(event.target);
+  const cell=input.closest('td');
+  const rows=[...input.closest('tbody').querySelectorAll('tr[data-id]')];
+  const offset=rows.indexOf(cell.parentElement);
+  text.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((line,i)=>{
+    line.split('\t').forEach((value,j)=>{
+      const target=rows[offset+i]?.cells[cell.cellIndex+j]?.querySelector('input[type="text"]:enabled');
+      if(target) target.value=value;
+    });
+  });
+});
+app.addEventListener('keydown',event=>{
+  const input=event.target.closest('#dispatch-grid input[type="text"]');
+  if(!input||!['Enter','ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const cell=input.closest('td');
+  const rows=[...input.closest('tbody').querySelectorAll('tr[data-id]')];
+  const down=event.key!=='ArrowUp'&&!(event.key==='Enter'&&event.shiftKey);
+  rows[rows.indexOf(cell.parentElement)+(down?1:-1)]?.cells[cell.cellIndex]?.querySelector('input:enabled,select')?.focus();
+});
+window.addEventListener('beforeunload',event=>{
+  if(worksheetDirty()) {event.preventDefault();event.returnValue='';}
 });
 app.addEventListener('change',event=>{
+  if(['dispatch-year','dispatch-week'].includes(event.target.id)) {
+    if(worksheetDirty()) {
+      event.target.value=event.target.id==='dispatch-year'?dispatchYear:dispatchGrid.selected;
+      toast('請先儲存工作表變更。');
+      return;
+    }
+    if(event.target.id==='dispatch-year') dispatchYear=event.target.value;
+    else activeWeek=event.target.value;
+    render();
+    return;
+  }
   if(event.target.id==='week-picker') {
     activeWeek=event.target.value;
     selectedTrip=null;
     render();
   }
 });
+window.addEventListener('message',async event=>{
+  if(!onPages||event.origin!==adminOrigin||!loginPopup||event.source!==loginPopup||
+    event.data?.type!=='clc-auth-complete'||!(/^[a-f0-9]{64}$/.test(event.data.code))) return;
+  loginPopup=null;
+  loginPending=true;
+  try {
+    const response=await siteFetch('/auth/embedded?client=pages',{method:'POST',body:new URLSearchParams({code:event.data.code})});
+    if(!response.ok) throw Error('登入確認已過期，請重新登入。');
+    safetyInfo=null;
+    await load();
+    if(!data||publicMode()) throw Error('此瀏覽器未保留登入，請更新 Safari 或 Chrome 後再試。');
+    toast('已登入。');
+    await refreshExtra();
+  } catch(error) {toast(error.message);}
+  finally {loginPending=false;}
+});
 window.addEventListener('popstate',()=>{render();refreshExtra();});
 if(publicNav.some(([href])=>href===currentPath())) render();
 
 load().then(()=>refreshExtra());
-const staffOrigin=adminOrigin?new URL(adminOrigin).origin:'';
-let loginPopup;
-app.addEventListener('click',event=>{
-  const loginLink=event.target.closest('a[data-popup-login]');
-  if(!loginLink||!embedded()||inLineBrowser||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0) return;
-  event.preventDefault();
-  const loginUrl=new URL(loginLink.href);
-  loginUrl.searchParams.set('return_to',location.origin+location.pathname);
-  loginUrl.searchParams.set('popup','1');
-  const width=520,height=660;
-  const left=Math.max(0,Math.round(window.screenX+(window.outerWidth-width)/2));
-  const top=Math.max(0,Math.round(window.screenY+(window.outerHeight-height)/2));
-  loginPopup=window.open(loginUrl,'clc-caleb-login',`popup=yes,width=${width},height=${height},left=${left},top=${top}`);
-  if(!loginPopup) toast('請允許彈出視窗後再點一次「管理者登入」。');
-});
-window.addEventListener('message',event=>{
-  if(event.origin!==staffOrigin||!loginPopup||event.source!==loginPopup||
-    event.data?.type!=='clc-auth-complete'||!/^[a-f0-9]{64}$/.test(event.data.code)) return;
-  loginPopup=null;
-  const form=document.createElement('form');
-  form.method='POST';
-  form.action=new URL('/auth/embedded',staffOrigin);
-  const code=document.createElement('input');
-  code.type='hidden';
-  code.name='code';
-  code.value=event.data.code;
-  form.append(code);
-  document.body.append(form);
-  form.submit();
-});

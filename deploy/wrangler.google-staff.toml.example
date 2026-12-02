@@ -1,0 +1,19 @@
+name = "clc-caleb-google-staff"
+main = "../worker/google-staff.js"
+
+compatibility_date = "2026-11-23"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[vars]
+GOOGLE_STAFF_ORIGIN = "https://clc-caleb-google-staff.piggingg.workers.dev"
+CALEB_PUBLIC_API_ORIGIN = "https://clc-caleb-public-api.piggingg.workers.dev"
+PAGES_SITE_URL = "https://edisonliu-code.github.io/clc-caleb-website/"
+BOOTSTRAP_OWNER = "disabled"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "clc-caleb"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "../drizzle"

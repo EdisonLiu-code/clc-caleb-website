@@ -2,8 +2,7 @@
 
 加樂團契用這個網站安排長輩接送、查詢司機輪班、管理接送名冊及處理接送與招募申請。
 
-- [公開網站](https://edisonliu-code.github.io/clc-caleb-website/)
-- [福音車管理者登入](https://clc-caleb-google-staff.piggingg.workers.dev/admin-login)
+- [福音車網站與管理者登入](https://edisonliu-code.github.io/clc-caleb-website/?view=rides)
 - [SR 服事表](https://clc-sr-portal.pages.dev/sr-serve/)
 - [架構與開發手冊](DEVELOPMENT.md)
 - [AI 開發交接](AGENTS.md)
@@ -30,4 +29,4 @@
 
 ## 儲存庫與權限
 
-此儲存庫公開可讀，`gh-pages` 是預設與發布分支。它包含 GitHub Pages 前端與交接文件，可直接透過 GitHub 或 Git 讀取。管理後台、Cloudflare Worker 原始碼及 D1 有各自的存取範圍。修改公開儲存庫需要 GitHub 寫入授權；部署 Worker 或操作資料庫需另有對應授權。其他 AI 接手時可先讀 [AGENTS.md](AGENTS.md)。
+此儲存庫公開可讀。[source 分支](https://github.com/EdisonLiu-code/clc-caleb-website/tree/source) 保存可開發的前端與 Worker 原始碼，`gh-pages` 發布公開網站。網站使用同一個入口處理訪客和管理者畫面。Cloudflare 提供 Google 驗證、API 與 D1 服務；正式憑證和資料庫透過各服務授權。其他 AI 接手時可先讀 [AGENTS.md](AGENTS.md)。

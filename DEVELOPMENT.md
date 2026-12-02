@@ -17,15 +17,15 @@ flowchart LR
 
 | 元件 | 正式入口 | 職責 |
 | --- | --- | --- |
-| GitHub Pages | [福音車公開網站](https://edisonliu-code.github.io/clc-caleb-website/) | 以 HTML、CSS 和原生 JavaScript 提供訪客畫面，使用 `?view=rides` 等查詢參數表示頁面。 |
+| GitHub Pages | [福音車網站](https://edisonliu-code.github.io/clc-caleb-website/?view=rides) | 以 HTML、CSS 和原生 JavaScript 提供訪客與管理者畫面，使用 `?view=rides` 等查詢參數表示頁面。 |
 | `clc-caleb-public-api` | [公開 API](https://clc-caleb-public-api.piggingg.workers.dev/api/public-workspace) | 限定可用 API 路由與 CORS 來源，提供公開摘要、安全指引、申請及司機手機解鎖。 |
-| `clc-caleb-google-staff` | [管理者登入](https://clc-caleb-google-staff.piggingg.workers.dev/admin-login) | 驗證 Google 身分，執行網站角色檢查，提供管理頁、名單與內部 API。後台直接使用 `/rides`、`/roster`、`/drivers`、`/manage` 等路由。 |
+| `clc-caleb-google-staff` | 由福音車入口的「管理者登入」叫用 | 驗證 Google 身分，執行網站角色檢查，提供管理頁、名單與內部 API。使用者停留在 GitHub Pages。後台導覽使用同一網站的 `view` 參數。 |
 | D1 `clc-caleb` | Cloudflare 後端綁定 `DB` | 保存長輩、司機、每週搭乘、帳號、申請與登入交換紀錄。 |
 | SR 服事表 | [SR 入口](https://clc-sr-portal.pages.dev/sr-serve/) | SR 維護定稿班表。福音車 Worker 讀取季度主檔與接送欄資料，寫入福音車自己的排班資料。 |
 
 ## 從哪裡修改
 
-### 此公開儲存庫
+### `gh-pages` 發布分支
 
 | 路徑 | 用途 |
 | --- | --- |
@@ -35,9 +35,9 @@ flowchart LR
 | `.nojekyll` | 讓 GitHub Pages 直接發布靜態檔。 |
 | `README.md`、`DEVELOPMENT.md`、`AGENTS.md` | 網站說明、開發手冊及 AI 接手指引。 |
 
-### 完整 Worker 開發原始碼
+### `source` 開發分支
 
-以下是完整開發環境內的相對路徑。若 clone 後只有上面的靜態檔，請透過專案負責人取得已授權的完整原始碼工作區，再修改後台。
+以下路徑位於同一儲存庫的 [source 分支](https://github.com/EdisonLiu-code/clc-caleb-website/tree/source)。
 
 | 路徑 | 用途 |
 | --- | --- |
@@ -51,7 +51,7 @@ flowchart LR
 | `wrangler.toml`、`deploy/wrangler.google-staff.toml` | 分別對應公開 API Worker 和 Google 登入 Worker 的部署設定。 |
 | `drizzle/`、`scripts/sqlite.mjs`、`test/` | D1 遷移、本機 SQLite 和測試。 |
 
-公開前端和 Worker 裡的後台會分開發布。公開分支已有 LINE 及 SR 嵌入特定行為。更新共用畫面時，請比較兩份入口，將要改的部分同步到對應來源，並保留公開分支既有的登入處理。
+公開前端和後台共用 `source/public/` 的 UI。從 `source` 建置 Pages 和 Worker；`gh-pages` 保留靜態發布成品。
 
 ## 資料流程與 API
 
@@ -61,17 +61,17 @@ flowchart LR
 - `POST /api/sr-dispatch` 使用 `preview` 和 `apply` 兩步。預覽回傳班表摘要、需核對的司機與版本資訊；套用會再讀 SR 並比對當前 D1 版本與預覽摘要。初稿、欄位錯誤、重複車輛或無法核對的司機都會阻擋套用。
 - 公開入口使用 `GET /api/public-workspace`。手機解鎖使用 `POST /api/team-state`；公開摘要和解鎖結果是不同回應。聯絡資料依現有角色／本週解鎖規則由後端篩選。
 - 工作人員帳號與角色由 `site_member` 儲存。管理員用 `/api/members` 管理站內權限。Google 驗證完成後仍須符合站內角色；網站角色與 GitHub、Google Cloud 或 Cloudflare 管理權限各自設定。
-- SR 內嵌登入由公開頁開啟彈窗，登入後回傳一次性結果給原視窗。後台設定跨站嵌入專用 Cookie。LINE 內建瀏覽器以「在手機瀏覽器開啟」流程處理 Google 登入。更改登入或安全標頭時，同時檢查一般瀏覽器、LINE 和 SR 嵌入。
+- 一般開啟和 SR 內嵌都由同一頁開啟 Google 登入彈窗。登入後回傳一次性結果給原頁，交由 Worker 兌換 HttpOnly 分區工作階段 Cookie。原頁以授權的跨來源 API 呼叫顯示管理畫面。LINE 內建瀏覽器以「在手機瀏覽器開啟」流程處理 Google 登入。更改登入或安全標頭時，同時檢查一般瀏覽器、LINE 和 SR 嵌入。
 
 ## 本機開發
 
 **只改公開前端**時，在此儲存庫可先檢查語法和靜態變更。
 
 ```sh
-git clone https://github.com/EdisonLiu-code/clc-caleb-website.git
+git clone --branch source https://github.com/EdisonLiu-code/clc-caleb-website.git
 cd clc-caleb-website
 git switch -c feature/your-change
-node --check app.js
+node --check public/app.js
 git diff --check
 ```
 
@@ -91,14 +91,14 @@ npm run dev -- --port 3000
 ## 發布與驗證
 
 1. **Pages**。檢查根目錄 JS、CSS 和 HTML；更新修改過的 JS／CSS 查詢版本。透過分支和 PR 審查後合併至 `gh-pages`。確認 Pages 的新版本已上線，測試公開網站和管理者入口。
-2. **Workers**。先從完整開發工作區執行 `npm run build`、`npm test`。擁有對應 Cloudflare 權限時，可用目前正式設定執行兩個檢查。
+2. **Workers**。先從 `source` 執行 `npm run build`、`npm test`，並依來源分支的 SOURCE.md 準備正式部署設定與內部訓練檔。擁有對應 Cloudflare 權限時，可用目前正式設定執行兩個檢查。
 
    ```sh
    npx --yes wrangler@4.166.0 deploy --dry-run --config wrangler.toml
    npx --yes wrangler@4.166.0 deploy --dry-run --config deploy/wrangler.google-staff.toml
    ```
 
-   確認 Worker 名稱、環境及 D1 綁定後，獲准發布時才移除 `--dry-run`。正式後台對應 `clc-caleb-google-staff`。歷史 `deploy:stack` 工具可能建立舊的 Access 拓撲，現有正式站維護應使用上述兩個設定。
+   確認 Worker 名稱、環境及 D1 綁定後，獲准發布時才移除 `--dry-run`。正式後台對應 `clc-caleb-google-staff`。舊私人儲存庫的歷史自動化不是現行發布入口。
 
 3. **D1**。資料格式改動採既有的遷移流程。先驗證本機遷移並保存正式資料備份。部署後抽查既有資料、帳號權限及回應狀態。
 4. **正式檢查**。公開摘要應能正常讀取；未登入的後台 API 應要求驗證。管理員需能切換季度、編輯兩張名單和管理一週搭乘。SR 初稿應被擋下，確認版預覽應可讀取，套用時確認乘客與歷史資料仍完整。

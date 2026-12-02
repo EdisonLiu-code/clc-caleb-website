@@ -1,0 +1,15 @@
+name = "clc-caleb-public-api"
+main = "worker/standalone.js"
+compatibility_date = "2026-11-23"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[vars]
+PAGES_ORIGIN = "https://edisonliu-code.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "clc-caleb"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "drizzle"

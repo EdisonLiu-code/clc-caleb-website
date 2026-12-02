@@ -1,0 +1,12 @@
+dist/
+outputs/
+*.sqlite*
+.env
+.dev.vars
+node_modules/
+.wrangler/
+
+private-assets/
+
+wrangler.toml
+deploy/wrangler.google-staff.toml
