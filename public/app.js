@@ -120,7 +120,7 @@ async function load() {
   }
   render();
 }
-const mainNav=[['/rides','本週接送','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
+const mainNav=[['/rides','1234','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
 const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步 SR 服事表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
 const publicNav=[['/about','認識加樂','book'],['/apply','申請接送','van'],['/volunteer','司機報名','user']];
 const pages=[...mainNav,...adminNav,...publicNav];
@@ -274,9 +274,9 @@ function maskedPickupList(stops) {
 }
 function ridesPage() {
   const w=week(),list=trips();
-  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
-  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
-  if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
+  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('1234','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
+  if(!w) return heading('1234','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
+  if(w.paused) return heading('1234',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
   const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
@@ -288,7 +288,7 @@ function ridesPage() {
         ?pickupList(trip,guestPickup,guestPickup.people)
         :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
       :pickupList(trip));
-    return heading('本週接送',toDate(w.date),publicMode()?'':selectWeek())+
+    return heading('1234',toDate(w.date),publicMode()?'':selectWeek())+
       browserHint+tabs+(trip?`<div class="ride-trip-head">
         <h2>${esc(trip.name)}</h2>
         <div class="ride-driver-row"><span class="ride-driver-highlight">${icon('user')}司機 <strong>${esc(driver(trip.driverId))}</strong></span><span>${esc(trip.vehicle)}</span></div>
@@ -296,7 +296,7 @@ function ridesPage() {
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
-  return heading('本週接送',toDate(w.date),selectWeek())+browserHint+tabs+
+  return heading('1234',toDate(w.date),selectWeek())+browserHint+tabs+
     `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
@@ -400,6 +400,7 @@ const peopleFields=[
   ['landline','市內電話',80],['home','地址',250],['note','注意事項',800]
 ];
 const extraPeopleFields=[['pickup','上車點地址',180],['companion','隨行人員',120],['defaultTrip','預設趟次'],['inactive','暫停搭車']];
+const allPeopleFields=[...peopleFields,...extraPeopleFields];
 const driverFields=[
   ['status','狀態',120],['name','姓名',60],['group','小組',80],['phone','手機',80],['model','車款',120],
   ['email','email',160],['note','備註',300],['plates','車牌',120],['inactive','暫停服事']
@@ -423,23 +424,25 @@ function dispatchRow(table,row,dates=[], selected='') {
     const value=key==='weekTime'?rides[dates.findIndex(w=>w.date===selected)]?.time||'':row[key]??'';
     const name=esc(label+' '+(row.name||'新列'));
     const base=' data-field="'+key+'" aria-label="'+name+'"';
-    if(key==='inactive') return '<td><input type="checkbox"'+base+(value?' checked':'')+'></td>';
-    if(key==='defaultTrip') return '<td><select'+base+'>'+optionList([['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],value)+'</select></td>';
-    return '<td><input type="text"'+base+' maxlength="'+max+'" value="'+esc(value)+'"></td>';
+    const cellClass=key==='name'?' class="worksheet-sticky-name"':'';
+    if(key==='inactive') return '<td'+cellClass+'><input type="checkbox"'+base+(value?' checked':'')+'></td>';
+    if(key==='defaultTrip') return '<td'+cellClass+'><select'+base+'>'+optionList([['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],value)+'</select></td>';
+    return '<td'+cellClass+'><input type="text"'+base+' maxlength="'+max+'" value="'+esc(value)+'"></td>';
   }).join('');
   const datesCells=dates.map((w,i)=>{
     const ride=rides[i];
     const value=ride?.status==='confirmed'?String(Math.max(ride.outCount,ride.backCount)):
       ride?.status==='absent'?'0':ride?.status==='self'?'自行':'';
-    return '<td class="worksheet-date'+(w.date===selected?' selected-date':'')+'"><input type="text" maxlength="4" data-date="'+w.date+'"'+
+    const dateClasses=['worksheet-date',i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
+    return '<td class="'+dateClasses+'"><input type="text" maxlength="4" data-date="'+w.date+'"'+
       ' aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘人數')+'" value="'+esc(value)+'"'+(w.paused?' disabled':'')+'>'+
       (ride||!w.paused?'<button class="worksheet-detail" type="button" data-action="worksheet-ride" data-value="'+esc(row.id+'|'+w.date)+'" aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘明細')+'"'+(w.paused?' disabled':'')+'>⋯</button>':'')+'</td>';
   }).join('');
   return '<tr data-id="'+esc(row.id)+'"'+(row.inactive?' class="worksheet-inactive"':'')+'>'+
-    (table==='people'?cells(peopleFields)+datesCells+cells(extraPeopleFields):cells(driverFields))+'</tr>';
+    (table==='people'?cells(allPeopleFields)+datesCells:cells(driverFields))+'</tr>';
 }
 function worksheetFields(fields) {
-  return fields.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('');
+  return fields.map(([key,label])=>'<th scope="col"'+(key==='name'?' class="worksheet-sticky-name"':'')+'>'+esc(label)+'</th>').join('');
 }
 function roster() {
   const initial=dispatchDefault();
@@ -459,34 +462,40 @@ function roster() {
     if(!groups.has(id)) groups.set(id,[]);
     groups.get(id).push({...p,defaultTrip:id});
   }
-  const headings=worksheetFields(peopleFields)+dates.map(w=>'<th scope="col" class="'+(w.date===selected?'selected-date':'')+
-    '">'+esc(w.date.slice(5).replace('-','/'))+(w.paused?'<br>休會':'')+'</th>').join('')+worksheetFields(extraPeopleFields);
+  const headings=worksheetFields(allPeopleFields)+dates.map((w,i)=>{
+    const headerClasses=[i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
+    return '<th scope="col"'+(headerClasses?' class="'+headerClasses+'"':'')+'>'+esc(w.date.slice(5).replace('-','/'))+(w.paused?'<br>休會':'')+'</th>';
+  }).join('');
   const labels=[['church','教會車－長輩接送'],['private','自用車－長輩接送'],['other','未分趟']];
-  const span=peopleFields.length+dates.length+extraPeopleFields.length;
+  const span=allPeopleFields.length+dates.length;
   dispatchGrid={table:'people',dates,selected};
   const sections=labels.map(([section,label])=>{
     const ids=[...groups.keys()].filter(id=>section==='other'?!/^(church|private)-/.test(id):id.startsWith(section+'-')).sort((a,b)=>titles.findIndex(t=>t.id===a)-titles.findIndex(t=>t.id===b));
     if(section==='other'&&!ids.length) return '';
-    return '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'">'+label+'</th></tr>'+
-      ids.map(id=>'<tr class="worksheet-section"><th scope="rowgroup" colspan="'+span+'">'+esc(titles.find(t=>t.id===id)?.name||'未分趟')+'</th></tr>'+
+    return '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">'+label+'</span></th></tr>'+
+      ids.map(id=>'<tr class="worksheet-section"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">'+esc(titles.find(t=>t.id===id)?.name||'未分趟')+'</span></th></tr>'+
         groups.get(id).map(p=>dispatchRow('people',p,dates,selected)).join('')).join('');
   }).join('');
-  return heading('長輩接送','每週日期欄輸入搭乘人數，0 表示不搭，留空表示待確認。')+worksheetTabs('/roster')+
+  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄輸入搭乘人數，0 表示不搭，留空表示待確認。')+worksheetTabs('/roster')+
     '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
     '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
     '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步 SR 服事表」讀取班表。</p>':'')+
-    worksheetGrid('people',headings,sections);
+    worksheetGrid('people',headings,sections,dates.length>0);
 }
 function driverRoster() {
   dispatchGrid={table:'drivers'};
   return heading('司機名單','編輯司機聯絡資料與車輛資料。每週實際排班由 SR 服事表同步。')+worksheetTabs('/drivers')+
     worksheetGrid('drivers',worksheetFields(driverFields),data.state.drivers.map(row=>dispatchRow('drivers',row)).join(''));
 }
-function worksheetGrid(table,head,rows) {
+function worksheetGrid(table,head,rows,hasDates=false) {
   return '<form id="dispatch-grid" data-table="'+table+'"><div class="actions worksheet-tools">'+
     '<button class="button" type="button" data-action="worksheet-add">新增一列</button>'+
-    '<button class="button primary" type="submit">儲存變更</button><span data-grid-status role="status" aria-live="polite"></span></div>'+
+    '<button class="button primary" type="submit">儲存變更</button>'+
+    (table==='people'&&hasDates?'<div class="worksheet-jump" role="group" aria-label="快速定位欄位">'+
+      '<button class="button quiet" type="button" data-action="worksheet-jump" data-value="profile">個人資料</button>'+
+      '<button class="button quiet" type="button" data-action="worksheet-jump" data-value="dates">前往日期欄</button></div>':'')+
+    '<span data-grid-status role="status" aria-live="polite"></span></div>'+
     '<div class="table-wrap worksheet-wrap"><table class="worksheet worksheet-'+table+'"><thead><tr>'+head+
     '</tr></thead><tbody>'+rows+'</tbody></table></div></form>';
 }
@@ -834,6 +843,16 @@ const actions={
     table.querySelector('tbody tr:last-child input[data-field="name"]').focus();
   },
   'worksheet-ride':editWorksheetRide,
+  'worksheet-jump':value=>{
+    const wrap=document.querySelector('.worksheet-wrap');
+    if(!wrap) return;
+    const behavior=matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+    if(value==='profile') {wrap.scrollTo({left:0,behavior});return;}
+    const target=wrap.querySelector('.worksheet thead th.selected-date')||wrap.querySelector('.worksheet thead th.worksheet-date-start');
+    if(!target) return;
+    const stickyWidth=wrap.querySelector('.worksheet thead th.worksheet-sticky-name')?.offsetWidth||0;
+    wrap.scrollTo({left:Math.max(0,target.offsetLeft-stickyWidth-8),behavior});
+  },
   'dispatch-quarter':q=>{
     if(worksheetDirty()) throw Error('請先儲存變更，再切換季度。');
     dispatchQuarter=q;
