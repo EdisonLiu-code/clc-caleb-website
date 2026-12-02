@@ -121,7 +121,7 @@ async function load() {
   render();
 }
 const mainNav=[['/rides','本週接送','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
-const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步 SR 服事表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
+const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步加樂服事總表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
 const publicNav=[['/about','認識加樂','book'],['/apply','申請接送','van'],['/volunteer','司機報名','user']];
 const pages=[...mainNav,...adminNav,...publicNav];
 function nav(items,path) {
@@ -490,7 +490,7 @@ function roster() {
     '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
     '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
-    '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步 SR 服事表」讀取班表。</p>':'')+
+    '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步加樂服事總表」讀取班表。</p>':'')+
     worksheetGrid('people',headings,sections+inactiveSection,dates.length>0);
 }
 function driverRoster() {
@@ -623,7 +623,7 @@ function editWorksheetRide(value) {
 }
 function manage() {
   const source=data.state.source;
-  return heading('同步 SR 服事表','從 SR 確認版讀取每週司機、車輛及休會日期。')+
+  return heading('同步加樂服事總表','從 SR 確認版讀取每週司機、車輛及休會日期。')+
     '<section class="panel"><form id="sr-sync"><label>季度 <input name="quarter" required value="'+esc(source?.quarter||dispatchDefault())+
     '" pattern="20[0-9]{2}-Q[1-4]" placeholder="2027-Q1"></label><p data-sr-status role="status"></p>'+
     '<button type="submit" class="button primary">預覽 SR 班表</button></form>'+
