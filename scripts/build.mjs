@@ -35,4 +35,3 @@ const srSchedule=await readFile('worker/sr-schedule.js','utf8');
 const dispatchEditor=await readFile('worker/dispatch-editor.js','utf8');
 const worker=(await readFile('worker/index.js','utf8')).replace(/^import .*\n/gm,'');
 await writeFile('dist/server/index.js','const assets = '+JSON.stringify(assets)+';\n'+seed+'\n'+excel+'\n'+safety+'\n'+adminAuth+'\n'+cloudExcel+'\n'+srSchedule+'\n'+dispatchEditor+'\n'+worker);
-

@@ -115,6 +115,21 @@ test('Google login verifies the account, grants registered roles, and clears the
   assert.equal((await embeddedLogout.json()).url, env.PAGES_SITE_URL);
   assert.match(embeddedLogout.headers.getSetCookie().find(value => value.startsWith('__Host-caleb-embedded-session=')), /Max-Age=0.*Partitioned$/);
 
+  const pagesRequest={Origin:completion.targetOrigin};
+  const crossState=await send('/api/state',{headers:{...pagesRequest,Cookie:embeddedOptions.headers.Cookie}});
+  assert.equal(crossState.status,200);
+  assert.equal(crossState.headers.get('Access-Control-Allow-Origin'),completion.targetOrigin);
+  assert.equal(crossState.headers.get('Access-Control-Allow-Credentials'),'true');
+  assert.equal((await send('/api/state',{headers:{...pagesRequest,Cookie:sessionPair}})).status,401);
+  const preflight=await send('/api/dispatch-roster',{method:'OPTIONS',headers:{...pagesRequest,'Access-Control-Request-Method':'PUT'}});
+  assert.equal(preflight.status,204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Methods'),'PUT');
+  const foreignOrigin=await send('/api/state',{headers:{Origin:'https://unrelated.example',Cookie:embeddedOptions.headers.Cookie}});
+  assert.equal(foreignOrigin.status,403);
+  assert.equal(foreignOrigin.headers.get('Access-Control-Allow-Origin'),null);
+  const oldEntry=await send('/admin-login',{headers:{'Sec-Fetch-Dest':'document'}});
+  assert.equal(oldEntry.headers.get('Location'),env.PAGES_SITE_URL+'?view=rides');
+
   const invalidReturn = '/admin-login?popup=1&return_to=https%3A%2F%2Fpages.example.test%2Fother%2F';
   assert.equal((await send(invalidReturn)).headers.get('Cross-Origin-Opener-Policy'), 'same-origin-allow-popups');
   const signedOutFrame = await send('/rides', {headers: {'Sec-Fetch-Dest': 'iframe'}});
