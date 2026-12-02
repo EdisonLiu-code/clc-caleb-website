@@ -423,18 +423,32 @@ h2 { font-weight: 700; }
 .worksheet-controls label{display:flex;align-items:center;gap:.45rem;font-size:.9rem}
 .worksheet-controls select{width:auto;min-height:2.25rem}
 .worksheet-tools [data-grid-status]{color:#a3262a}
-.worksheet-wrap{max-height:70vh;overflow:auto;overscroll-behavior:contain;border:1px solid #b2c2d1}
+.worksheet-jump{display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:12px;background:#e8eef6}
+.worksheet-jump .button{min-height:34px;padding:5px 11px;border-radius:9px;background:#fff;border:1px solid #c9dcf5;color:var(--primary);font-size:13px}
+.worksheet-jump .button:hover{background:#eef5ff;border-color:#98bce9}
+.worksheet-wrap{max-height:70vh;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #b2c2d1}
 .worksheet{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:.875rem}
-.worksheet thead th{position:sticky;top:0;z-index:1;background:#0066cc;color:#fff}
+.worksheet thead th{position:sticky;top:0;z-index:3;background:#0066cc;color:#fff}
 .worksheet-drivers thead th{background:#efefef;color:#182d41}
 .worksheet :is(th,td){border:0;border-right:1px solid #bacada;border-bottom:1px solid #bacada;border-radius:0;padding:0}
 .worksheet th{padding:.42rem .5rem;white-space:nowrap}
 .worksheet td{min-width:6.5rem;background:#fff}
+.worksheet td:has([data-field="referenceTime"]),.worksheet td:has([data-field="weekTime"]){min-width:5.2rem}
 .worksheet td:has([data-field="home"]),.worksheet td:has([data-field="pickup"]){min-width:14rem}
 .worksheet td:has([data-field="note"]){min-width:21rem}
+.worksheet td:has([data-field="companion"]){min-width:9rem}
+.worksheet td:has([data-field="defaultTrip"]){min-width:8.5rem}
+.worksheet td:has([data-field="inactive"]){min-width:4.8rem}
 .worksheet td:has([data-field="email"]){min-width:15rem}
 .worksheet td:has([data-field="weekTime"]) input{color:#0746ad}
 .worksheet td:has([data-field="referenceTime"]) input{color:#a92222}
+.worksheet .worksheet-sticky-name{position:sticky;left:0}
+.worksheet thead th.worksheet-sticky-name{z-index:4;box-shadow:2px 0 6px -2px #0f253c33}
+.worksheet tbody td.worksheet-sticky-name{z-index:2;background:#fff;box-shadow:2px 0 6px -2px #0f253c24}
+.worksheet tbody tr.worksheet-inactive td.worksheet-sticky-name{background:#ccc}
+.worksheet .worksheet-sticky-label{position:sticky;left:.55rem;display:inline-block}
+.worksheet thead th.worksheet-date-start{border-left:3px solid #9cc5ff}
+.worksheet tbody td.worksheet-date-start{border-left:3px solid #1654c2}
 .worksheet .worksheet-date{position:relative;min-width:5rem;max-width:5rem}
 .worksheet td.worksheet-date input{padding-right:1.45rem;text-align:center;font-weight:650}
 .worksheet-detail{position:absolute;right:0;top:0;bottom:0;width:1.45rem;padding:0;border:0;border-left:1px solid #dbe4ec;border-radius:0;background:#f5f8fb;color:#164c78;cursor:pointer}
@@ -447,3 +461,42 @@ h2 { font-weight: 700; }
 .worksheet td.selected-date{background:#fff6cf}
 .worksheet thead .selected-date{background:#004485}
 .sr-preview{margin-top:1.25rem}
+
+@media (max-width: 760px) {
+  .side{z-index:10}
+  .worksheet-tabs,.worksheet-controls,.worksheet-tools{margin-block:.4rem}
+  .worksheet-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .worksheet-tabs .button{min-height:44px;font-size:15px}
+  .worksheet-controls{gap:6px}
+  .worksheet-controls label{flex:1 1 auto;justify-content:space-between;min-height:40px;font-size:14px}
+  .worksheet-controls select{min-height:44px;font-size:16px;padding:6px 10px}
+  .worksheet-controls nav.actions{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .worksheet-controls nav.actions .button{min-height:44px;padding:6px 4px;font-size:15px}
+  .worksheet-tools{gap:6px;width:100%}
+  .worksheet-tools>.button{flex:1 1 44%;min-height:44px;font-size:15px}
+  .worksheet-jump{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .worksheet-jump .button{min-height:44px;font-size:15px}
+  .worksheet-tools [data-grid-status]{flex:1 0 100%;font-size:14px}
+  .worksheet-wrap{max-height:75dvh;border-radius:14px}
+  .worksheet{font-size:15px}
+  .worksheet th{padding:.55rem .5rem;font-size:14px}
+  .worksheet td{min-width:6.2rem}
+  .worksheet td:has([data-field="referenceTime"]),.worksheet td:has([data-field="weekTime"]){min-width:5.2rem}
+  .worksheet td.worksheet-sticky-name,.worksheet th.worksheet-sticky-name{min-width:6.2rem;max-width:7.5rem}
+  .worksheet td:has([data-field="phone"]),.worksheet td:has([data-field="landline"]){min-width:9rem}
+  .worksheet td:has([data-field="home"]),.worksheet td:has([data-field="pickup"]){min-width:14rem}
+  .worksheet td:has([data-field="note"]){min-width:15rem}
+  .worksheet td:has([data-field="companion"]){min-width:9.5rem}
+  .worksheet td:has([data-field="defaultTrip"]){min-width:9.5rem}
+  .worksheet td:has([data-field="inactive"]){min-width:5rem}
+  .worksheet .worksheet-date{min-width:6.4rem;max-width:6.4rem}
+  .worksheet td.worksheet-date input{padding-right:2.35rem}
+  .worksheet-detail{width:2.25rem;font-size:16px}
+  .worksheet input:not([type="checkbox"]),.worksheet select{min-height:44px;font-size:16px;padding:.4rem .5rem}
+  .worksheet input[type="checkbox"]{width:22px;height:22px}
+}
+@media (max-width: 560px) {
+  .dialog-inner{padding:16px}
+  .form-grid{grid-template-columns:1fr}
+  dialog input,dialog select,dialog textarea{font-size:16px;min-height:44px}
+}

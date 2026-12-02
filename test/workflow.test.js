@@ -197,3 +197,11 @@ test('dispatch uses SR for drivers and keeps local riders, historical attendance
   assert.equal(next.state.weeks.find(w=>w.date==='2027-01-14').paused,true);
   assert.equal(next.state.source.quarter,'2027-Q1');
 });
+
+test('roster worksheet renders all personal profile fields before attendance date columns',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+  assert.match(source,/const allPeopleFields=\[\.\.\.peopleFields,\.\.\.extraPeopleFields\];/);
+  assert.match(source,/table==='people'\?cells\(allPeopleFields\)\+datesCells:cells\(driverFields\)/);
+  assert.match(source,/const headings=worksheetFields\(allPeopleFields\)\+dates\.map\(/);
+});
