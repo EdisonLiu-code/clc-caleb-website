@@ -456,11 +456,17 @@ function roster() {
   const titles=dispatchTripOptions();
   const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
   const groups=new Map();
+  const inactivePeople=[];
   for(const p of data.state.people) {
     const trip=p.defaultTrip??historical.flatMap(w=>w.rides).find(r=>r.personId===p.id&&(r.outTrip||r.backTrip));
     const id=typeof trip==='string'?trip:trip?.outTrip||trip?.backTrip||'';
+    const entry={...p,defaultTrip:id};
+    if(p.inactive) {
+      inactivePeople.push(entry);
+      continue;
+    }
     if(!groups.has(id)) groups.set(id,[]);
-    groups.get(id).push({...p,defaultTrip:id});
+    groups.get(id).push(entry);
   }
   const headings=worksheetFields(allPeopleFields)+dates.map((w,i)=>{
     const headerClasses=[i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
@@ -476,17 +482,25 @@ function roster() {
       ids.map(id=>'<tr class="worksheet-section"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">'+esc(titles.find(t=>t.id===id)?.name||'未分趟')+'</span></th></tr>'+
         groups.get(id).map(p=>dispatchRow('people',p,dates,selected)).join('')).join('');
   }).join('');
+  const inactiveSection=inactivePeople.length
+    ? '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">暫停搭車</span></th></tr>'+
+      inactivePeople.map(p=>dispatchRow('people',p,dates,selected)).join('')
+    : '';
   return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄輸入搭乘人數，0 表示不搭，留空表示待確認。')+worksheetTabs('/roster')+
     '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
     '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
     '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步 SR 服事表」讀取班表。</p>':'')+
-    worksheetGrid('people',headings,sections,dates.length>0);
+    worksheetGrid('people',headings,sections+inactiveSection,dates.length>0);
 }
 function driverRoster() {
   dispatchGrid={table:'drivers'};
+  const orderedDrivers=[
+    ...data.state.drivers.filter(row=>!row.inactive),
+    ...data.state.drivers.filter(row=>row.inactive)
+  ];
   return heading('司機名單','編輯司機聯絡資料與車輛資料。每週實際排班由 SR 服事表同步。')+worksheetTabs('/drivers')+
-    worksheetGrid('drivers',worksheetFields(driverFields),data.state.drivers.map(row=>dispatchRow('drivers',row)).join(''));
+    worksheetGrid('drivers',worksheetFields(driverFields),orderedDrivers.map(row=>dispatchRow('drivers',row)).join(''));
 }
 function worksheetGrid(table,head,rows,hasDates=false) {
   return '<form id="dispatch-grid" data-table="'+table+'"><div class="actions worksheet-tools">'+
