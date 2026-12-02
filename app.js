@@ -120,7 +120,7 @@ async function load() {
   }
   render();
 }
-const mainNav=[['/rides','1234','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
+const mainNav=[['/rides','本週接送','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
 const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步 SR 服事表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
 const publicNav=[['/about','認識加樂','book'],['/apply','申請接送','van'],['/volunteer','司機報名','user']];
 const pages=[...mainNav,...adminNav,...publicNav];
@@ -274,9 +274,9 @@ function maskedPickupList(stops) {
 }
 function ridesPage() {
   const w=week(),list=trips();
-  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('1234','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
-  if(!w) return heading('1234','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
-  if(w.paused) return heading('1234',toDate(w.date),selectWeek())+empty('本週休會。');
+  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
+  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
+  if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
   const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
@@ -288,7 +288,7 @@ function ridesPage() {
         ?pickupList(trip,guestPickup,guestPickup.people)
         :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
       :pickupList(trip));
-    return heading('1234',toDate(w.date),publicMode()?'':selectWeek())+
+    return heading('本週接送',toDate(w.date),publicMode()?'':selectWeek())+
       browserHint+tabs+(trip?`<div class="ride-trip-head">
         <h2>${esc(trip.name)}</h2>
         <div class="ride-driver-row"><span class="ride-driver-highlight">${icon('user')}司機 <strong>${esc(driver(trip.driverId))}</strong></span><span>${esc(trip.vehicle)}</span></div>
@@ -296,7 +296,7 @@ function ridesPage() {
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
-  return heading('1234',toDate(w.date),selectWeek())+browserHint+tabs+
+  return heading('本週接送',toDate(w.date),selectWeek())+browserHint+tabs+
     `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
