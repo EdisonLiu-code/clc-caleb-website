@@ -340,9 +340,35 @@ async function vehicleCheckin(request,env,member) {
     vehicleLabel:vehicleGroupLabel(vehicleTrips),
     driverName:assignedDriverName||actorName,
     step,
-    timestamp
+    timestamp,
+    groupId:state.source?.lineGroupId
   });
   return json({ok:true,revision:saved.revision,date:week.date,vehicleKey,checkins,line});
+}
+
+async function handleLineWebhook(request,env) {
+  const secret=env.LINE_CHANNEL_SECRET?.trim();
+  if(!secret) fail('尚未設定 LINE_CHANNEL_SECRET。',503);
+  const rawBody=await request.text();
+  if(rawBody.length>64_000) fail('資料超過大小限制。',413);
+  const signature=request.headers.get('x-line-signature');
+  if(!await verifyLineSignature(rawBody,signature,secret)) fail('LINE 簽章驗證失敗。',403);
+  let payload;
+  try {payload=JSON.parse(rawBody||'{}');} catch {fail('資料格式有誤。');}
+  const events=Array.isArray(payload.events)?payload.events:[];
+  for(const event of events) {
+    if(event?.type!=='message' || event.message?.type!=='text') continue;
+    if(event.source?.type!=='group' || typeof event.source?.groupId!=='string') continue;
+    const text=event.message.text.trim().normalize('NFKC');
+    if(text!=='#綁定福音車') continue;
+    const groupId=event.source.groupId.trim();
+    if(!/^C[0-9a-fA-F]{16,64}$/.test(groupId)) continue;
+    const {revision,state}=await getState(env.DB);
+    state.source={...(state.source||{}),lineGroupId:groupId};
+    await saveState(env.DB,revision,state);
+    await replyLineMessage(env,event.replyToken,'✅ 已將此群組設為「加樂福音車」出車與回程推播群組！');
+  }
+  return json({ok:true});
 }
 
 // 司機訂閱網址採獨立簽章，Google 只需存取班表，無法取得共用連結或乘客資料。
@@ -492,6 +518,7 @@ async function api(request,env,url) {
   if(excelUpload&&!auth&&env.EXCEL_FIRST_IMPORT_KEY&&request.headers.get('x-excel-setup-key')===env.EXCEL_FIRST_IMPORT_KEY && !(await getState(db)).state.source?.mode) {
     return syncExcel(request,db,true);
   }
+  if(route==='/api/line-webhook' && method==='POST') return handleLineWebhook(request,env);
   if(excelUpload && request.headers.get('origin')!==url.origin) fail('請從網站頁面重新操作。',403);
   if(!['GET','HEAD'].includes(method)&&!excelUpload) mutation(request);
   if(route==='/api/intake' && method==='POST') {

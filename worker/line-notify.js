@@ -43,9 +43,38 @@ function taipeiDateLabel(date) {
   return date.replace(/-/g, '/') + '（' + weekday + '）';
 }
 
-async function pushLineVehicleCheckin(env, {date, vehicleLabel, driverName, step, timestamp}) {
+async function verifyLineSignature(rawBody, signature, secret) {
+  if (!secret || !signature || typeof signature !== 'string') return false;
+  try {
+    const rawSig = Uint8Array.from(atob(signature.trim()), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(secret.trim()),
+      {name: 'HMAC', hash: 'SHA-256'}, false, ['verify']
+    );
+    return await crypto.subtle.verify('HMAC', key, rawSig, new TextEncoder().encode(rawBody));
+  } catch {
+    return false;
+  }
+}
+
+async function replyLineMessage(env, replyToken, text) {
   const token = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-  const groupId = env.LINE_GROUP_ID?.trim();
+  if (!token || !replyToken) return false;
+  try {
+    const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+      body: JSON.stringify({replyToken, messages: [{type: 'text', text}]})
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function pushLineVehicleCheckin(env, {date, vehicleLabel, driverName, step, timestamp, groupId: overrideGroupId}) {
+  const token = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+  const groupId = (overrideGroupId || env.LINE_GROUP_ID || '').trim();
   if (!token || !groupId) return {sent: false, reason: 'unconfigured'};
   const title = step === 'depart' ? '🚐【加樂福音車｜已出車】' : '🏁【加樂福音車｜回程已送完】';
   const lines = [
