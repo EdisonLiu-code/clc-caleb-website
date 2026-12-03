@@ -310,7 +310,7 @@ const googleStaff = {
 const pagesStaffRoutes = new Map([
   ['/auth/embedded',['POST']], ['/api/state',['GET']], ['/api/admin-logout',['POST']],
   ['/api/dispatch-roster',['PUT']], ['/api/sr-dispatch',['POST']], ['/api/rides',['PUT']],
-  ['/api/actual',['PUT']], ['/api/members',['GET','PUT','DELETE']],
+  ['/api/actual',['PUT']], ['/api/vehicle-checkin',['POST']], ['/api/members',['GET','PUT','DELETE']],
   ['/api/intake',['GET','PATCH']], ['/api/safety-guide',['GET']], ['/api/safety-guide.pdf',['GET']]
 ]);
 

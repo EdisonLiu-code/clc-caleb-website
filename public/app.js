@@ -26,7 +26,7 @@ const icon=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app=document.querySelector('#app');
 let data,activeWeek,selectedTrip,toastTimer,loadError,safetyInfo,safetyLoadError,shiftMonth;
-let publicWorkspace,guestPickup;
+let publicWorkspace,guestPickup,guestPhone;
 const labels={admin:'管理員',coordinator:'聯絡同工',driver:'司機'};
 const statuses={confirmed:['已確認','green'],pending:['待確認','amber'],absent:['請假','gray'],self:['自行前往','gray']};
 const siteName='CLC 加樂團契';
@@ -82,7 +82,7 @@ function toast(text) {
 }
 const publicRoutes=new Set(['/api/public-workspace','/api/public-safety-guide','/api/team-state']);
 function siteFetch(path,options={}) {
-  const openRoute=publicRoutes.has(path)||(path==='/api/intake'&&options.method==='POST');
+  const openRoute=publicRoutes.has(path)||(path==='/api/intake'&&options.method==='POST')||(path==='/api/vehicle-checkin'&&publicMode());
   const origin=openRoute?apiOrigin:adminOrigin;
   return fetch(origin+path,{...options,credentials:onPages?(openRoute?'omit':'include'):'same-origin'});
 }
@@ -272,6 +272,69 @@ function maskedPickupList(stops) {
     </button>
   </section>`;
 }
+function vehicleKey(trip) {
+  const id=String(trip?.id||'').trim();
+  const vehicle=String(trip?.vehicle||'').trim();
+  if(id.startsWith('church-')||vehicle.includes('教會')) return 'church';
+  return vehicle||id;
+}
+const clockTime=iso=>iso?new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'}).format(new Date(iso)):'';
+function vehicleGroups(schedule,list=schedule?.trips||[]) {
+  const map=new Map();
+  for(const trip of list) {
+    const key=vehicleKey(trip);
+    if(!map.has(key)) {
+      const label=key==='church'?(trip.vehicle||'教會車'):(trip.vehicle||trip.name||trip.id);
+      map.set(key,{key,label,driverId:trip.driverId,trips:[],status:schedule.checkins?.[key]||{}});
+    }
+    map.get(key).trips.push(trip);
+  }
+  return [...map.values()];
+}
+function vehicleStatusBoard(schedule,list) {
+  const groups=vehicleGroups(schedule,list);
+  if(!groups.length) return '';
+  return `<section class="panel vehicle-board" aria-label="本週出車狀態">
+    <div class="vehicle-board-head"><strong>本週出車狀態</strong><span class="muted small">司機確認出車與回程送完後將同步推播 LINE 群組</span></div>
+    <div class="vehicle-board-list">${groups.map(g=>{
+      const dep=clockTime(g.status.departedAt);
+      const ret=clockTime(g.status.returnedAt);
+      const pill=ret?badge(dep+' 出車 · '+ret+' 已送完','green'):dep?badge(dep+' 已出車','amber'):badge('尚未出車','gray');
+      return `<div class="vehicle-board-item"><div><strong>${esc(g.label)}</strong><span class="muted small"> · ${esc(driver(g.driverId))}</span></div>${pill}</div>`;
+    }).join('')}</div></section>`;
+}
+function vehicleCheckinCard(schedule,trip) {
+  if(!trip) return '';
+  const key=vehicleKey(trip);
+  const label=key==='church'?(trip.vehicle||'教會車'):(trip.vehicle||trip.name||trip.id);
+  const status=schedule.checkins?.[key]||{};
+  const dep=clockTime(status.departedAt);
+  const ret=clockTime(status.returnedAt);
+  const canReport=!publicMode()||(guestPickup?.date===schedule.date&&Boolean(guestPhone));
+  const resetBtn=admin()&&(dep||ret)?b('重設狀態',null,'vehicle-checkin','quiet',key+'|reset'):'';
+  if(!canReport) {
+    return `<section class="panel vehicle-checkin-card"><div class="vehicle-checkin-info"><strong>${esc(label)} 出車回報</strong>
+      <p class="muted small">${ret?'本週接送已完成（'+esc(dep)+' 出車 → '+esc(ret)+' 送完）':dep?'已於 '+esc(dep)+' 出車，尚未回報回程送完':'尚未出車 · 司機請先點下方解鎖名單即可回報出車與推播 LINE 群組'}</p></div>
+      <div class="actions">${b('司機手機解鎖回報','shield','unlock-rides','primary')}</div></section>`;
+  }
+  const actionBtn=!dep
+    ? b('確認出車（推播 LINE 群組）','van','vehicle-checkin','primary vehicle-checkin-btn',key+'|depart')
+    : !ret
+      ? b('回程已送完（推播 LINE 群組）','shield','vehicle-checkin','primary vehicle-checkin-btn is-return',key+'|return')
+      : `<span class="vehicle-checkin-done">${icon('shield')}本週接送已完成</span>`;
+  const summary=ret
+    ? `已完成：${dep} 出車 → ${ret} 回程送完`
+    : dep
+      ? `已於 ${dep} 出車，最後回程全部送完後請點下方按鈕`
+      : `準備出發時請點下方按鈕，系統會自動通知 LINE 群組`;
+  return `<section class="panel vehicle-checkin-card" data-vehicle-key="${esc(key)}">
+    <div class="vehicle-checkin-info">
+      <div class="vehicle-checkin-title"><strong>${esc(label)} 出車回報</strong>${ret?badge('已送完','green'):dep?badge('已出車 '+dep,'amber'):badge('尚未出車','gray')}</div>
+      <p class="muted small">${esc(summary)}</p>
+    </div>
+    <div class="actions vehicle-checkin-actions">${actionBtn}${resetBtn}</div>
+  </section>`;
+}
 function ridesPage() {
   const w=week(),list=trips();
   if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
@@ -279,6 +342,7 @@ function ridesPage() {
   if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
+  const board=vehicleStatusBoard(w,list);
   const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
   const tabs=`<div class="ride-tabs" role="group" aria-label="接送趟次">${admin()?`<button type="button" class="button" data-action="all-rides" aria-pressed="${!t}">搭乘確認</button>`:''}${list.map(item=>`<button type="button" class="button" data-action="trip" data-value="${esc(item.id)}" aria-pressed="${t?.id===item.id}">${esc(item.name)}</button>`).join('')}</div>`;
   if(t||!admin()) {
@@ -289,14 +353,14 @@ function ridesPage() {
         :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
       :pickupList(trip));
     return heading('本週接送',toDate(w.date),publicMode()?'':selectWeek())+
-      browserHint+tabs+(trip?`<div class="ride-trip-head">
+      browserHint+board+tabs+(trip?`<div class="ride-trip-head">
         <h2>${esc(trip.name)}</h2>
         <div class="ride-driver-row"><span class="ride-driver-highlight">${icon('user')}司機 <strong>${esc(driver(trip.driverId))}</strong></span><span>${esc(trip.vehicle)}</span></div>
-      </div>${pickup}`:
+      </div>${vehicleCheckinCard(w,trip)}${pickup}`:
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
-  return heading('本週接送',toDate(w.date),selectWeek())+browserHint+tabs+
+  return heading('本週接送',toDate(w.date),selectWeek())+browserHint+board+tabs+
     `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
@@ -700,7 +764,7 @@ function publicContent(path) {
 const isPickupPath=path=>path==='/'||path==='/rides';
 function render() {
   const path=currentPath();
-  if(!isPickupPath(path)||!publicMode()) guestPickup=null;
+  if(!isPickupPath(path)||!publicMode()) {guestPickup=null;guestPhone=null;}
   if(publicNav.some(([href])=>href===path)) {
     app.innerHTML=shell(path,publicContent(path));
     return;
@@ -788,9 +852,35 @@ function unlockRides() {
       if(!isPickupPath(currentPath())||data!==currentData||!dialog?.open||!dialog.isConnected) return;
       if(result.date!==activeWeek) throw new Error('本週接送日期已更新，請重新整理後再試。');
       guestPickup=result;
+      guestPhone=fields.phone;
       render();
-      return '已開啟接送名單';
+      return '已開啟接送名單，現在可操作出車回報。';
     },'確認');
+}
+function confirmVehicleCheckin(value) {
+  const [key,step]=value.split('|');
+  const w=week();
+  if(!w) return;
+  const group=vehicleGroups(w,trips()).find(g=>g.key===key);
+  const label=group?.label||key;
+  const title=step==='depart'?'確認出車回報':step==='return'?'確認回程已送完':'重設出車狀態';
+  const desc=step==='depart'
+    ?`確定要回報「${label}」已出車？系統將記錄時間並立即推播通知到 LINE 群組。`
+    :step==='return'
+      ?`確定要回報「${label}」回程已全部送完？系統將記錄時間並立即推播通知到 LINE 群組。`
+      :`確定要重設「${label}」的出車與回程紀錄？`;
+  const btnLabel=step==='depart'?'確認出車':step==='return'?'確認已送完':'重設';
+  showDialog(title,`<p class="wide">${esc(desc)}</p>`,async()=>{
+    const body={vehicleKey:key,step,...(publicMode()?{phone:guestPhone}:{date:w.date})};
+    const result=await request('/api/vehicle-checkin',{method:'POST',body});
+    w.checkins=result.checkins;
+    if(result.revision!==undefined) data.revision=result.revision;
+    render();
+    if(step==='reset') return '已重設出車狀態。';
+    if(result.alreadyRecorded) return '此狀態已經回報過了。';
+    const actionText=step==='depart'?'已回報出車':'已回報回程送完';
+    return result.line?.sent?actionText+'，並已推播至 LINE 群組。':actionText+'（尚未設定 LINE 推播金鑰）。';
+  },btnLabel);
 }
 const input=(label,name,value='',options={})=>{
   const {type='text',wide=false,required=false,max=180,min='',upper=''}=options;
@@ -889,6 +979,7 @@ const actions={
   },
   'choose-calendar':chooseCalendar,
   'unlock-rides':unlockRides,
+  'vehicle-checkin':confirmVehicleCheckin,
   'team-link':()=>showDialog('同工共用連結',`<p class="wide">開啟連結即可查看本週接送名單。</p>
     <input class="wide" aria-label="同工共用連結" readonly value="${esc(data.teamLink)}">`,
     async()=>{await navigator.clipboard.writeText(data.teamLink);return '同工共用連結已複製。';},'複製連結'),

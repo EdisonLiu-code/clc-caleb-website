@@ -93,7 +93,7 @@ function validateState(state, fromExcel=false) {
     });
     unique(rides,'personId');
     if(rides.some(r=>r.status==='confirmed' && ((r.outTrip && !r.outCount)||(r.backTrip && !r.backCount)))) fail('已安排的去程或回程至少要有一位乘客。');
-    return {date:checkedDate(w.date),paused:w.paused===true,returnTime:checkedTime(w.returnTime,true),group:fromExcel&&w.group===null?null:w.group===true,memo:clean(w.memo,600),trips,rides};
+    return {date:checkedDate(w.date),paused:w.paused===true,returnTime:checkedTime(w.returnTime,true),group:fromExcel&&w.group===null?null:w.group===true,memo:clean(w.memo,600),trips,rides,checkins:cleanCheckins(w.checkins)};
   });
   unique(weeks,'date');
   return {people,drivers,weeks};
@@ -224,6 +224,7 @@ function publicWorkspaceView(state) {
     if(w.date!==activeDate) return {date:w.date,trips,rides:[]};
     const rides=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip));
     return {date:w.date,trips,rides:[],group:w.group,returnTime:w.returnTime,
+      checkins:cleanCheckins(w.checkins),
       tripCounts:trips.map(t=>({
         id:t.id,
         stops:rides.filter(r=>r.outTrip===t.id).length,
@@ -278,6 +279,70 @@ async function unlockPickupList(request,env) {
     .map(({id,name,home,pickup,pickupNav,pickupLabel,pickupTime,phone,landline})=>
       ({id,name,home,pickup,pickupNav,pickupLabel,pickupTime,phone,landline}));
   return json({date:week.date,rides,people});
+}
+
+async function vehicleCheckin(request,env,member) {
+  const {DB:db,TEAM_ACCESS_KEY:key}=env;
+  const body=await readBody(request,1024);
+  const vehicleKey=clean(body.vehicleKey,80);
+  const step=clean(body.step,20);
+  if(!vehicleKey || !['depart','return','reset'].includes(step)) fail('出車回報參數有誤。');
+  if(step==='reset' && member?.role!=='admin') fail('只有管理員可以重設出車狀態。',403);
+  let matchedDriver=null;
+  const {revision,state}=await getState(db);
+  if(!member) {
+    if(!key) fail('手機號碼比對暫時無法使用。',503);
+    const phone=mobileNumber(typeof body?.phone==='string'&&body.phone.length<=40?body.phone:'');
+    if(!phone) fail('請先輸入有效的司機手機號碼解鎖名單。');
+    await limitRidePhoneAttempts(db,request,key);
+    matchedDriver=state.source&&state.drivers.find(driver=>!driver.inactive&&String(driver.phone??'')
+      .split(/[\n/、，,；;]/).some(value=>mobileNumber(value)===phone));
+    if(!matchedDriver) fail('手機號碼與現行司機名單不符，請確認後再試。',403);
+  }
+  const targetDate=member&&typeof body.date==='string'&&body.date?checkedDate(body.date):'';
+  const week=targetDate
+    ? state.weeks.find(w=>w.date===targetDate&&!w.paused)
+    : currentPickupWeek(state) || (member?state.weeks.filter(w=>!w.paused).sort((a,b)=>b.date.localeCompare(a.date))[0]:null);
+  if(!week) fail('這一週還沒有接送安排。',404);
+  const vehicleTrips=week.trips.filter(t=>vehicleGroupKey(t)===vehicleKey);
+  if(!vehicleTrips.length) fail('找不到指定的車輛。',404);
+  if(member?.role==='driver' && !vehicleTrips.some(t=>t.driverId===member.driver_id)) {
+    fail('只能回報分配給自己的車輛。',403);
+  }
+  const checkins=cleanCheckins(week.checkins);
+  const existing=checkins[vehicleKey]||{departedAt:'',departedBy:'',returnedAt:'',returnedBy:''};
+  const assignedDriverName=state.drivers.find(d=>d.id===vehicleTrips[0].driverId)?.name||'';
+  const actorName=matchedDriver?.name || (member?.role==='driver'?state.drivers.find(d=>d.id===member.driver_id)?.name||member.name:assignedDriverName||member?.name||'值班司機');
+  if(step==='reset') {
+    delete checkins[vehicleKey];
+    week.checkins=checkins;
+    const saved=await saveState(db,revision,state);
+    return json({ok:true,revision:saved.revision,date:week.date,vehicleKey,checkins});
+  }
+  if(step==='depart' && existing.departedAt) {
+    return json({ok:true,alreadyRecorded:true,date:week.date,vehicleKey,checkins,line:{sent:false,reason:'duplicate'}});
+  }
+  if(step==='return') {
+    if(!existing.departedAt) fail('請先按「確認出車」，再回報回程已送完。');
+    if(existing.returnedAt) {
+      return json({ok:true,alreadyRecorded:true,date:week.date,vehicleKey,checkins,line:{sent:false,reason:'duplicate'}});
+    }
+  }
+  const timestamp=new Date().toISOString();
+  const updated=step==='depart'
+    ? {...existing,departedAt:timestamp,departedBy:actorName}
+    : {...existing,returnedAt:timestamp,returnedBy:actorName};
+  checkins[vehicleKey]=updated;
+  week.checkins=checkins;
+  const saved=await saveState(db,revision,state);
+  const line=await pushLineVehicleCheckin(env,{
+    date:week.date,
+    vehicleLabel:vehicleGroupLabel(vehicleTrips),
+    driverName:assignedDriverName||actorName,
+    step,
+    timestamp
+  });
+  return json({ok:true,revision:saved.revision,date:week.date,vehicleKey,checkins,line});
 }
 
 // 司機訂閱網址採獨立簽章，Google 只需存取班表，無法取得共用連結或乘客資料。
@@ -450,6 +515,15 @@ async function api(request,env,url) {
   if(route==='/api/team-state') {
     if(method!=='POST') fail('請從本週接送頁輸入手機號碼。',405);
     return unlockPickupList(request,env);
+  }
+  if(route==='/api/vehicle-checkin') {
+    if(method!=='POST') fail('請從本週接送頁操作出車回報。',405);
+    if(auth) {
+      const signedMember=await findSiteMember(env,auth.email);
+      if(!signedMember) fail('這個帳號尚未加入同工名單，請聯絡管理員。',403);
+      return vehicleCheckin(request,env,signedMember);
+    }
+    return vehicleCheckin(request,env,null);
   }
   if(route==='/api/public-safety-guide'&&method==='GET') return json(publicSafetyGuide);
   const personalCalendar=/^\/api\/team-calendar\/([^/]+)\/([a-f0-9]{64})(\.ics|\/google)$/.exec(route);

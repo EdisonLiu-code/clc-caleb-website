@@ -208,3 +208,80 @@ test('roster worksheet renders all personal profile fields before attendance dat
   assert.match(source,/worksheetGrid\('people',headings,sections\+inactiveSection,dates\.length>0\)/);
   assert.match(source,/const orderedDrivers=\[\s*\.\.\.data\.state\.drivers\.filter\(row=>!row\.inactive\),\s*\.\.\.data\.state\.drivers\.filter\(row=>row\.inactive\)\s*\];/);
 });
+
+test('phone-unlocked driver can confirm vehicle departure and return once per vehicle with LINE group push',async t=>{
+  const DB=localDatabase();
+  const origin='http://localhost:3000';
+  const admin='admin@example.test';
+  const today=new Date(Date.now()+8*3600_000).toISOString().slice(0,10);
+  const state={
+    source:{latestDate:today,mode:'sr'},
+    weeks:[{
+      date:today,paused:false,returnTime:'13:20',group:true,memo:'',
+      trips:[
+        {id:'church-第一趟',name:'教會車 第一趟',driverId:'d1',start:'08:50',vehicle:'教會 AWF-7019',capacity:8,actualOut:null,actualBack:null},
+        {id:'church-第二趟',name:'教會車 第二趟',driverId:'d1',start:'09:30',vehicle:'教會 AWF-7019',capacity:8,actualOut:null,actualBack:null},
+        {id:'private-第一趟',name:'自用車 第一趟',driverId:'d2',start:'09:30',vehicle:'自用車-1',capacity:4,actualOut:null,actualBack:null}
+      ],
+      rides:[]
+    }],
+    drivers:[
+      {id:'d1',name:'恩信',phone:'0912-345-678'},
+      {id:'d2',name:'立恩',phone:'0912-999-888'}
+    ],
+    people:[]
+  };
+  await DB.prepare('INSERT INTO transport_state (id,payload) VALUES (1,?)').bind(JSON.stringify(state)).run();
+  const pushes=[];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(String(url),'https://api.line.me/v2/bot/message/push');
+    assert.equal(options.headers.Authorization,'Bearer test-line-token');
+    pushes.push(JSON.parse(options.body));
+    return Response.json({});
+  });
+  const env={DB,BOOTSTRAP_OWNER:admin,TEAM_ACCESS_KEY:'test-key',LINE_CHANNEL_ACCESS_TOKEN:'test-line-token',LINE_GROUP_ID:'Cgroup123'};
+  const post=(body,asAdmin=false)=>worker.fetch(new Request(origin+'/api/vehicle-checkin',{
+    method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',...(asAdmin?{'oai-authenticated-user-id':'u1','oai-authenticated-user-email':admin}:{})},
+    body:JSON.stringify(body)
+  }),env);
+
+  // Invalid phone rejected, return before depart rejected, non-admin reset rejected
+  assert.equal((await post({phone:'0900000000',vehicleKey:'church',step:'depart'})).status,403);
+  assert.equal((await post({phone:'0912345678',vehicleKey:'church',step:'return'})).status,400);
+  assert.equal((await post({phone:'0912345678',vehicleKey:'church',step:'reset'})).status,403);
+
+  // Depart succeeds and pushes once to LINE group
+  const depRes=await post({phone:'0912-345-678',vehicleKey:'church',step:'depart'});
+  assert.equal(depRes.status,200);
+  const depBody=await depRes.json();
+  assert.equal(depBody.line.sent,true);
+  assert.ok(depBody.checkins.church.departedAt);
+  assert.equal(pushes.length,1);
+  assert.equal(pushes[0].to,'Cgroup123');
+  assert.match(pushes[0].messages[0].text,/已出車[\s\S]*教會 AWF-7019[\s\S]*恩信/);
+
+  // Duplicate depart does not push again
+  const dupRes=await post({phone:'0912345678',vehicleKey:'church',step:'depart'});
+  assert.equal((await dupRes.json()).alreadyRecorded,true);
+  assert.equal(pushes.length,1);
+
+  // Return succeeds and pushes second message to LINE group
+  const retRes=await post({phone:'0912345678',vehicleKey:'church',step:'return'});
+  assert.equal(retRes.status,200);
+  const retBody=await retRes.json();
+  assert.equal(retBody.line.sent,true);
+  assert.ok(retBody.checkins.church.returnedAt);
+  assert.equal(pushes.length,2);
+  assert.match(pushes[1].messages[0].text,/回程已送完[\s\S]*教會 AWF-7019/);
+
+  // Public workspace reflects live check-in status
+  const pub=await (await worker.fetch(new Request(origin+'/api/public-workspace'),env)).json();
+  assert.ok(pub.state.weeks[0].checkins.church.departedAt);
+  assert.ok(pub.state.weeks[0].checkins.church.returnedAt);
+
+  // Admin can reset status
+  const resetRes=await post({date:today,vehicleKey:'church',step:'reset'},true);
+  assert.equal(resetRes.status,200);
+  assert.deepEqual((await resetRes.json()).checkins,{});
+});
