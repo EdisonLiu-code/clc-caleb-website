@@ -23,6 +23,10 @@ function reject(status, message) {
 }
 
 async function publicApi(request, env, url) {
+  if (url.pathname === '/api/line-webhook') {
+    if (request.method !== 'POST') return reject(405, '此端點不支援此方法。');
+    return app.fetch(new Request(request, {headers: withoutIdentity(request)}), env);
+  }
   const origin = request.headers.get('Origin');
   const allowed = env.PAGES_ORIGIN;
   if (!allowed || (origin && !isPagesOrigin(origin, allowed))) return reject(403, '請從網站頁面重新操作。');

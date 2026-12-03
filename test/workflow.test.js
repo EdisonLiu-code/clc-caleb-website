@@ -285,3 +285,67 @@ test('phone-unlocked driver can confirm vehicle departure and return once per ve
   assert.equal(resetRes.status,200);
   assert.deepEqual((await resetRes.json()).checkins,{});
 });
+
+test('LINE webhook verifies HMAC signature, binds new group via #綁定福音車, and routes pushes there',async t=>{
+  const {createHmac}=await import('node:crypto');
+  const DB=localDatabase();
+  const origin='https://api.example.test';
+  const today=new Date(Date.now()+8*3600_000).toISOString().slice(0,10);
+  const state={
+    source:{latestDate:today,mode:'sr'},
+    weeks:[{
+      date:today,paused:false,returnTime:'13:20',group:true,memo:'',
+      trips:[{id:'church-第一趟',name:'教會車 第一趟',driverId:'d1',start:'08:50',vehicle:'教會 AWF-7019',capacity:8,actualOut:null,actualBack:null}],
+      rides:[]
+    }],
+    drivers:[{id:'d1',name:'恩信',phone:'0912-345-678'}],
+    people:[]
+  };
+  await DB.prepare('INSERT INTO transport_state (id,payload) VALUES (1,?)').bind(JSON.stringify(state)).run();
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls.push({url:String(url),body:JSON.parse(options.body)});
+    return Response.json({});
+  });
+  const secret='test-channel-secret';
+  const env={
+    DB,PAGES_ORIGIN:'https://edisonliu-code.github.io',TEAM_ACCESS_KEY:'test-key',
+    LINE_CHANNEL_SECRET:secret,LINE_CHANNEL_ACCESS_TOKEN:'test-token',LINE_GROUP_ID:'Coldgroup000000000000000000000000'
+  };
+  const sendWebhook=(payload,overrideSig)=>{
+    const raw=JSON.stringify(payload);
+    const sig=overrideSig??createHmac('sha256',secret).update(raw).digest('base64');
+    return standalone.fetch(new Request(origin+'/api/line-webhook',{
+      method:'POST',headers:{'Content-Type':'application/json','x-line-signature':sig},body:raw
+    }),env);
+  };
+
+  // Invalid signature rejected
+  assert.equal((await sendWebhook({events:[]},'bad-sig')).status,403);
+  // Valid empty Verify ping succeeds
+  assert.equal((await sendWebhook({events:[]})).status,200);
+
+  // Group message with full-width ＃綁定福音車 binds new group and replies
+  const newGroup='C1234567890abcdef1234567890abcdef';
+  const bindRes=await sendWebhook({events:[{
+    type:'message',replyToken:'reply-tok-1',
+    source:{type:'group',groupId:newGroup},
+    message:{type:'text',text:' ＃綁定福音車 '}
+  }]});
+  assert.equal(bindRes.status,200);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,'https://api.line.me/v2/bot/message/reply');
+  assert.equal(calls[0].body.replyToken,'reply-tok-1');
+  assert.match(calls[0].body.messages[0].text,/已將此群組設為/);
+
+  // Subsequent vehicle check-in pushes to the newly bound group (not the old env fallback)
+  const depRes=await standalone.fetch(new Request(origin+'/api/vehicle-checkin',{
+    method:'POST',
+    headers:{Origin:env.PAGES_ORIGIN,'Content-Type':'application/json'},
+    body:JSON.stringify({phone:'0912345678',vehicleKey:'church',step:'depart'})
+  }),env);
+  assert.equal(depRes.status,200);
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].url,'https://api.line.me/v2/bot/message/push');
+  assert.equal(calls[1].body.to,newGroup);
+});
