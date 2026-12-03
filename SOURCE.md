@@ -17,6 +17,6 @@ npm run dev -- --port 3000
 
 ## Cloudflare
 
-以 `wrangler.toml.example` 及 `deploy/wrangler.google-staff.toml.example` 建立本機部署設定，再填入有權限的目標環境及 D1 綁定。正式的 Google 用戶端設定、工作階段密鑰和司機驗證密鑰透過 Cloudflare 管理。
+以 `wrangler.toml.example` 及 `deploy/wrangler.google-staff.toml.example` 建立本機部署設定，再填入有權限的目標環境及 D1 綁定。正式的 Google 用戶端設定、工作階段密鑰、司機驗證密鑰及 LINE 推播金鑰（`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_GROUP_ID`）透過 Cloudflare 管理。
 
 正式內部安全指引由維護者提供 `private-assets/safety-guide.json` 及 `private-assets/safety-guide-2025-09-03.pdf`。本機測試預設使用公開指引。正式 Worker 建置使用 `CALEB_REQUIRE_PRIVATE_ASSETS=1 npm run build`，以確保文件齊備。Cloudflare 正式 D1 現有帳號與資料沿用部署環境。
