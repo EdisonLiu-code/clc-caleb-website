@@ -6,6 +6,7 @@ const publicRoutes = new Map([
   ['/api/public-schedule', 'GET'],
   ['/api/public-safety-guide', 'GET'],
   ['/api/team-state', 'POST'],
+  ['/api/vehicle-checkin', 'POST'],
   ['/api/intake', 'POST']
 ]);
 

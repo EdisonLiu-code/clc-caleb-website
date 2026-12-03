@@ -33,5 +33,6 @@ const adminAuth=(await readFile('worker/admin-login.js','utf8')).replace(/^expor
 const cloudExcel=(await readFile('worker/cloud-excel.js','utf8')).replace(/^export .*$/gm,'');
 const srSchedule=await readFile('worker/sr-schedule.js','utf8');
 const dispatchEditor=await readFile('worker/dispatch-editor.js','utf8');
+const lineNotify=await readFile('worker/line-notify.js','utf8');
 const worker=(await readFile('worker/index.js','utf8')).replace(/^import .*\n/gm,'');
-await writeFile('dist/server/index.js','const assets = '+JSON.stringify(assets)+';\n'+seed+'\n'+excel+'\n'+safety+'\n'+adminAuth+'\n'+cloudExcel+'\n'+srSchedule+'\n'+dispatchEditor+'\n'+worker);
+await writeFile('dist/server/index.js','const assets = '+JSON.stringify(assets)+';\n'+seed+'\n'+excel+'\n'+safety+'\n'+adminAuth+'\n'+cloudExcel+'\n'+srSchedule+'\n'+dispatchEditor+'\n'+lineNotify+'\n'+worker);
