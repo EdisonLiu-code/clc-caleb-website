@@ -121,7 +121,7 @@ async function load() {
   render();
 }
 const mainNav=[['/rides','本週接送','van'],['/shifts','司機輪班','calendar'],['/safety','駕駛安全','shield']];
-const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/manage','同步加樂服事總表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
+const adminNav=[['/roster','長輩接送','people'],['/drivers','司機名單','van'],['/checkins','出車紀錄','clock'],['/manage','同步加樂服事總表','box'],['/members','管理人員權限','user'],['/intake','接送與招募申請','inbox']];
 const publicNav=[['/about','認識加樂','book'],['/apply','申請接送','van'],['/volunteer','司機報名','user']];
 const pages=[...mainNav,...adminNav,...publicNav];
 function nav(items,path) {
@@ -735,6 +735,59 @@ function members() {
     <td>${b('編輯','edit','member','',m.email)}${m.email!==membersCache.self?b('移除',null,'remove-member','danger',m.email):''}</td></tr>`).join('')}</tbody></table></div>`:empty('正在讀取同工帳號…'))+
     '<div class="panel"><h3>網站角色</h3><p>管理員可維護名冊、班次、申請與權限。聯絡同工可更新每週搭乘。司機只可查閱及回報自己負責的趟次。</p></div>';
 }
+let checkinLogYear='',checkinLogQuarter='',checkinLogOnlyRecorded=false;
+function checkinLog() {
+  const initial=dispatchDefault();
+  checkinLogYear ||= initial.slice(0,4);
+  checkinLogQuarter ||= initial.slice(-2);
+  const years=[...new Set([taipeiToday().slice(0,4),...data.state.weeks.map(w=>w.date.slice(0,4))])].sort().reverse();
+  const weeks=data.state.weeks
+    .filter(w=>!w.paused && w.date.startsWith(checkinLogYear+'-') && (checkinLogQuarter==='ALL'||quarterKey(w.date)===checkinLogYear+'-'+checkinLogQuarter))
+    .sort((a,b)=>b.date.localeCompare(a.date));
+  const visible=checkinLogOnlyRecorded?weeks.filter(w=>Object.keys(w.checkins||{}).length>0):weeks;
+  const cards=visible.map(w=>{
+    const groups=vehicleGroups(w,w.trips);
+    const doneCount=groups.filter(g=>g.status.returnedAt).length;
+    const activeCount=groups.filter(g=>g.status.departedAt&&!g.status.returnedAt).length;
+    const weekBadge=groups.length&&doneCount===groups.length
+      ?badge(`${doneCount} / ${groups.length} 已完成`,'green')
+      :(doneCount||activeCount)
+        ?badge(`出車 ${doneCount+activeCount} / ${groups.length}`,'amber')
+        :badge('尚未回報','gray');
+    const rows=groups.map(g=>{
+      const assigned=driver(g.driverId);
+      const dep=clockTime(g.status.departedAt);
+      const ret=clockTime(g.status.returnedAt);
+      const depBy=g.status.departedBy&&g.status.departedBy!==assigned?`（${g.status.departedBy} 回報）`:'';
+      const retBy=g.status.returnedBy&&g.status.returnedBy!==assigned?`（${g.status.returnedBy} 回報）`:'';
+      const statusBadge=ret?badge('已完成','green'):dep?badge('已出車','amber'):badge('尚未出車','gray');
+      const reset=dep||ret?b('重設',null,'vehicle-checkin','quiet checkin-reset-btn',`${g.key}|reset|${w.date}`):'';
+      return `<div class="checkin-vehicle-row">
+        <div class="checkin-vehicle-head">
+          <div><strong>${esc(g.label)}</strong><span class="muted small"> · 司機 ${esc(assigned)}</span></div>
+          <div class="actions">${statusBadge}${reset}</div>
+        </div>
+        <dl class="checkin-times">
+          <div><dt>出車時間</dt><dd>${dep?esc(dep+depBy):'<span class="muted">尚未回報</span>'}</dd></div>
+          <div><dt>回程送完</dt><dd>${ret?esc(ret+retBy):'<span class="muted">尚未回報</span>'}</dd></div>
+        </dl>
+      </div>`;
+    }).join('');
+    return `<section class="panel checkin-week-card">
+      <div class="checkin-week-head">
+        <div><h2>${esc(dateShort(w.date))}</h2><p class="muted small">${esc(toDate(w.date))}</p></div>
+        ${weekBadge}
+      </div>
+      <div class="checkin-vehicle-list">${rows||'<p class="muted small">這一週尚未安排車輛。</p>'}</div>
+    </section>`;
+  }).join('');
+  return heading('出車紀錄','查看每週教會車與自用車的司機出車與回程送完時間。')+
+    '<div class="worksheet-controls checkin-controls"><label>年度 <select id="checkin-year">'+optionList(years.map(y=>[y,y]),checkinLogYear)+'</select></label>'+
+    '<nav class="actions" aria-label="季度篩選">'+[['ALL','全年'],['Q1','Q1'],['Q2','Q2'],['Q3','Q3'],['Q4','Q4']].map(([q,text])=>
+      '<button type="button" data-action="checkin-quarter" data-value="'+q+'" class="button '+(q===checkinLogQuarter?'primary':'')+'" aria-pressed="'+(q===checkinLogQuarter)+'">'+text+'</button>').join('')+'</nav>'+
+    '<button type="button" data-action="checkin-only-recorded" class="button '+(checkinLogOnlyRecorded?'primary':'')+'" aria-pressed="'+checkinLogOnlyRecorded+'">只看已有紀錄</button></div>'+
+    `<div class="checkin-log-list">${cards||empty(checkinLogOnlyRecorded?'這個區間尚無司機出車紀錄。':'這個區間尚未安排接送日期。')}</div>`;
+}
 function intake() {
   return heading('接送與招募申請','查看從團契對外頁面送出的申請。')+
     (intakeCache?`<div class="panel">${intakeCache.items.map(m=>`<div class="list-row"><span class="avatar">${esc(m.name.slice(0,1))}</span>
@@ -776,7 +829,7 @@ function render() {
       ${b('重新載入',null,'reload','primary')}</section></main></div>`;
     return;
   }
-  const screens={'/':ridesPage,'/rides':ridesPage,'/shifts':shifts,'/safety':safety,'/roster':roster,'/drivers':driverRoster,'/manage':manage,'/members':members,'/intake':intake};
+  const screens={'/':ridesPage,'/rides':ridesPage,'/shifts':shifts,'/safety':safety,'/roster':roster,'/drivers':driverRoster,'/checkins':checkinLog,'/manage':manage,'/members':members,'/intake':intake};
   const protectedPage=adminNav.some(row=>row[0]===path);
   if(protectedPage&&!admin()) {
     app.innerHTML=shell(path,heading('管理後台','請使用管理者帳號登入。')+
@@ -858,10 +911,10 @@ function unlockRides() {
     },'確認');
 }
 function confirmVehicleCheckin(value) {
-  const [key,step]=value.split('|');
-  const w=week();
+  const [key,step,targetDate]=value.split('|');
+  const w=targetDate?data.state.weeks.find(item=>item.date===targetDate):week();
   if(!w) return;
-  const group=vehicleGroups(w,trips()).find(g=>g.key===key);
+  const group=vehicleGroups(w,w.trips).find(g=>g.key===key);
   const label=group?.label||key;
   const title=step==='depart'?'確認出車回報':step==='return'?'確認回程已送完':'重設出車狀態';
   const desc=step==='depart'
@@ -962,6 +1015,8 @@ const actions={
     dispatchQuarter=q;
     render();
   },
+  'checkin-quarter':q=>{checkinLogQuarter=q;render();},
+  'checkin-only-recorded':()=>{checkinLogOnlyRecorded=!checkinLogOnlyRecorded;render();},
   'apply-sr':applySr,
   menu:()=>document.querySelector('.side').classList.toggle('open'),
   reload:load,
@@ -1075,6 +1130,11 @@ app.addEventListener('change',event=>{
     }
     if(event.target.id==='dispatch-year') dispatchYear=event.target.value;
     else activeWeek=event.target.value;
+    render();
+    return;
+  }
+  if(event.target.id==='checkin-year') {
+    checkinLogYear=event.target.value;
     render();
     return;
   }
