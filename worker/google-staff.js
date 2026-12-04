@@ -252,7 +252,7 @@ const googleStaff = {
     }
     const {pathname, origin} = url;
     const {method} = request;
-    const staffPages=['/','/admin-login','/google-login','/signin-with-chatgpt','/rides','/roster','/drivers',
+    const staffPages=['/','/admin-login','/google-login','/signin-with-chatgpt','/rides','/roster','/drivers','/checkins',
       '/shifts','/safety','/manage','/members','/intake','/about','/apply','/volunteer'];
     if (method==='GET' && request.headers.get('Sec-Fetch-Dest')==='document' && staffPages.includes(pathname)
       && !(url.searchParams.get('popup')==='1' && popupOrigin(url.searchParams.get('return_to'),env))
