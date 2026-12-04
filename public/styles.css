@@ -518,3 +518,22 @@ h2 { font-weight: 700; }
   .vehicle-checkin-actions{width:100%}
   .vehicle-checkin-btn{width:100%;min-height:50px;font-size:16px}
 }
+.checkin-controls{margin-bottom:14px}
+.checkin-log-list{display:grid;gap:12px;max-width:860px}
+.checkin-week-card{padding:16px;margin-bottom:0}
+.checkin-week-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}
+.checkin-week-head h2{font-size:19px}
+.checkin-vehicle-list{display:grid;gap:10px}
+.checkin-vehicle-row{padding:11px 12px;border-radius:12px;background:var(--surface-tint);border:1px solid var(--line)}
+.checkin-vehicle-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:8px}
+.checkin-reset-btn{min-height:30px;padding:3px 8px;font-size:12px;color:var(--muted)}
+.checkin-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:0}
+.checkin-times>div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.checkin-times dt{font-size:12px;color:var(--muted);font-weight:650}
+.checkin-times dd{margin:3px 0 0;font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
+@media (max-width: 760px) {
+  .checkin-controls nav.actions{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .checkin-controls>button{width:100%;min-height:44px}
+  .checkin-week-card{padding:12px}
+  .checkin-times{grid-template-columns:1fr;gap:6px}
+}
