@@ -20,13 +20,14 @@ const icons={
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   chevron:'<path d="m6 9 6 6 6-6"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
-  inbox:'<path d="M4 5h16l2 10v4H2v-4zM2 15h6l2 2h4l2-2h6"/>'
+  inbox:'<path d="M4 5h16l2 10v4H2v-4zM2 15h6l2 2h4l2-2h6"/>',
+  install:'<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01M12 7v6m-3-3 3 3 3-3"/>'
 };
 const icon=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app=document.querySelector('#app');
 let data,activeWeek,selectedTrip,toastTimer,loadError,safetyInfo,safetyLoadError,shiftMonth;
-let publicWorkspace,guestPickup,guestPhone;
+let publicWorkspace,guestPickup,guestPhone,installPromptEvent=null;
 const labels={admin:'管理員',coordinator:'聯絡同工',driver:'司機'};
 const statuses={confirmed:['已確認','green'],pending:['待確認','amber'],absent:['請假','gray'],self:['自行前往','gray']};
 const siteName='CLC 加樂團契';
@@ -34,6 +35,8 @@ const apiOrigin=document.querySelector('meta[name="caleb-api-origin"]')?.content
 const adminOrigin=document.querySelector('meta[name="caleb-admin-origin"]')?.content||'';
 const onPages=Boolean(apiOrigin);
 const inLineBrowser=/\bLine\//i.test(navigator.userAgent);
+const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIosDevice=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const sitelogin=()=>{
   if (!onPages) return '/admin-login';
   if (inLineBrowser) {
@@ -337,9 +340,10 @@ function vehicleCheckinCard(schedule,trip) {
 }
 function ridesPage() {
   const w=week(),list=trips();
-  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
-  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
-  if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
+  const installBtn=!isStandalone()&&!embedded()?b('加到手機桌面','install','install-app','install-home-btn'):'';
+  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。',installBtn)+empty('這一週還沒有接送安排。');
+  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',installBtn+selectWeek())+empty('目前沒有接送紀錄。');
+  if(w.paused) return heading('本週接送',toDate(w.date),installBtn+selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
   const board=vehicleStatusBoard(w,list);
@@ -352,7 +356,7 @@ function ridesPage() {
         ?pickupList(trip,guestPickup,guestPickup.people)
         :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
       :pickupList(trip));
-    return heading('本週接送',toDate(w.date),publicMode()?'':selectWeek())+
+    return heading('本週接送',toDate(w.date),installBtn+(publicMode()?'':selectWeek()))+
       browserHint+board+tabs+(trip?`<div class="ride-trip-head">
         <h2>${esc(trip.name)}</h2>
         <div class="ride-driver-row"><span class="ride-driver-highlight">${icon('user')}司機 <strong>${esc(driver(trip.driverId))}</strong></span><span>${esc(trip.vehicle)}</span></div>
@@ -360,7 +364,7 @@ function ridesPage() {
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
-  return heading('本週接送',toDate(w.date),selectWeek())+browserHint+board+tabs+
+  return heading('本週接送',toDate(w.date),installBtn+selectWeek())+browserHint+board+tabs+
     `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
@@ -1033,6 +1037,46 @@ const actions={
     navigate('/rides');
   },
   'choose-calendar':chooseCalendar,
+  'install-app':async()=>{
+    if(installPromptEvent) {
+      const promptEvent=installPromptEvent;
+      installPromptEvent=null;
+      await promptEvent.prompt();
+      const choice=await promptEvent.userChoice.catch(()=>null);
+      if(choice?.outcome==='accepted') toast('正在將「加樂福音車」加到手機桌面…');
+      render();
+      return;
+    }
+    if(inLineBrowser) {
+      const url=new URL(location.href);
+      url.searchParams.set('view','rides');
+      url.searchParams.set('openExternalBrowser','1');
+      showDialog('加到手機桌面',
+        `<div class="wide install-guide">
+          <p>目前在 LINE 內建瀏覽器中，無法直接新增桌面捷徑。</p>
+          <p>請先用手機的 Safari 或 Chrome 開啟，再點「加到手機桌面」即可新增<strong>加樂福音車</strong>捷徑。</p>
+          <a class="button primary" href="${esc(url.href)}" target="_self">用 Safari / Chrome 開啟</a>
+        </div>`);
+      return;
+    }
+    if(isIosDevice()) {
+      showDialog('加到手機桌面（iPhone / iPad）',
+        `<div class="wide install-guide">
+          <p>Apple 限制網站不能自動建立捷徑，請依以下 3 步驟加入：</p>
+          <ol class="install-steps">
+            <li>點螢幕下方（或網址列旁）的<strong>「分享」</strong>按鈕（方框加向上箭頭）</li>
+            <li>往下滑，點選<strong>「加入主畫面」</strong></li>
+            <li>名稱已自動填好<strong>「加樂福音車」</strong>，點右上角<strong>「新增」</strong>就完成了！</li>
+          </ol>
+        </div>`);
+      return;
+    }
+    showDialog('加到手機桌面',
+      `<div class="wide install-guide">
+        <p>請點瀏覽器右上角選單（<strong>⋮</strong>），選擇<strong>「加到主畫面」</strong>或<strong>「安裝應用程式」</strong>。</p>
+        <p class="muted small">捷徑名稱已預設為<strong>「加樂福音車」</strong>，加入後即可從桌面一鍵開啟。</p>
+      </div>`);
+  },
   'unlock-rides':unlockRides,
   'vehicle-checkin':confirmVehicleCheckin,
   'team-link':()=>showDialog('同工共用連結',`<p class="wide">開啟連結即可查看本週接送名單。</p>
@@ -1159,6 +1203,19 @@ window.addEventListener('message',async event=>{
     await refreshExtra();
   } catch(error) {toast(error.message);}
   finally {loginPending=false;}
+});
+if('serviceWorker' in navigator && !embedded()) {
+  navigator.serviceWorker.register(onPages?'./sw.js':'/sw.js').catch(()=>{});
+}
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  installPromptEvent=event;
+  render();
+});
+window.addEventListener('appinstalled',()=>{
+  installPromptEvent=null;
+  toast('已將「加樂福音車」加到手機桌面！');
+  render();
 });
 window.addEventListener('popstate',()=>{render();refreshExtra();});
 if(publicNav.some(([href])=>href===currentPath())) render();
