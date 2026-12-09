@@ -551,7 +551,7 @@ function roster() {
     ? '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">暫停搭車</span></th></tr>'+
       inactivePeople.map(p=>dispatchRow('people',p,dates,selected)).join('')
     : '';
-  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄可直接下拉選 1（搭車）、0（不搭）或留空（待確認），多人同行請點「⋯」。')+worksheetTabs('/roster')+
+  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄直接下拉選 1（來回搭車）、0（不搭）或留空（待確認）。')+worksheetTabs('/roster')+
     '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
     '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
@@ -592,12 +592,16 @@ function parseWorksheetRide(value, before, person, w) {
   const quantity=/^\d+$/.test(text)?Number(text):0;
   if(quantity>13) throw Error('搭乘人數最多 13 位。');
   const status=quantity?'confirmed':!text?'pending':text.startsWith('自行')?'self':'absent';
-  const trip=w.trips.find(t=>t.id===person.defaultTrip)?.id;
-  const outTrip=quantity?(before?.outTrip||(!before?.backTrip?trip:'')):'';
-  const backTrip=quantity?(before?.backTrip||(!before?.outTrip?trip:'')):'';
-  if(quantity&&!outTrip&&!backTrip) throw Error(person.name+' '+w.date+' 請先設定預設趟次，或在該日期的「⋯」設定去程／回程。');
+  const prefix=person.defaultTrip?.match(/^(church|private)-/)?.[0];
+  const fallbackTrip=w.trips.find(t=>t.id===person.defaultTrip)?.id
+    ||(prefix?w.trips.find(t=>t.id.startsWith(prefix))?.id:'')
+    ||w.trips.find(t=>t.id===before?.outTrip||t.id===before?.backTrip)?.id
+    ||w.trips[0]?.id||'';
+  const outTrip=quantity?fallbackTrip:'';
+  const backTrip=quantity?fallbackTrip:'';
+  if(quantity&&!outTrip) throw Error(w.date+' 尚未建立任何接送趟次。');
   const companions=Math.max(0,quantity-1);
-  return {...{time:'',pickup:'',dropoff:'',note:''},...before,personId:person.id,status,outTrip:outTrip||'',backTrip:backTrip||'',
+  return {...{time:'',pickup:'',dropoff:'',note:''},...before,personId:person.id,status,outTrip,backTrip,
     outCount:outTrip?quantity:0,backCount:backTrip?quantity:0,outCompanions:outTrip?companions:0,backCompanions:backTrip?companions:0,
     outCompanion:outTrip&&companions?before?.outCompanion||person.companion||'':'',
     backCompanion:backTrip&&companions?before?.backCompanion||person.companion||'':''};
