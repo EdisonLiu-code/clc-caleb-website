@@ -518,6 +518,7 @@ h2 { font-weight: 700; }
 .vp-item strong.is-done{color:var(--green)}
 .vp-sep{color:#b7c4d6}
 .pickup-locked-note{padding:18px 16px;text-align:center;display:grid;gap:6px}
+.pickup-list+.pickup-list{margin-top:14px}
 .pickup-locked-count{margin:0;font-size:15px;font-weight:700;color:var(--ink)}
 .pickup-locked-note .small{margin:0;line-height:1.55}
 .rides-compact-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;max-width:760px;margin-bottom:12px}
