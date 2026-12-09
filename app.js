@@ -253,7 +253,7 @@ function stopCard(p,r,pickup,time,assignment='') {
     ${phones?`<div class="actions">${phones}</div>`:''}</div></details>${navigation}</div>`;
 }
 
-function pickupList(trip,schedule=week(),people=data.state.people) {
+function pickupList(trip,schedule=week(),people=data.state.people,sectionTitle='去程上車') {
   const rides=passengers(trip,'out',schedule);
   const rows=rides.map(ride=>{
     const rider=people.find(p=>p.id===ride.personId);
@@ -264,7 +264,7 @@ function pickupList(trip,schedule=week(),people=data.state.people) {
   const fullRoute=navigationUrl(addresses);
   return `<section class="panel ride-panel pickup-list">
     <div class="section-head pickup-heading">
-      <div class="pickup-title"><h3>去程上車</h3>${badge(pickupCountLabel(rides),'purple')}</div>
+      <div class="pickup-title"><h3>${esc(sectionTitle)}</h3>${badge(pickupCountLabel(rides),'purple')}</div>
       ${navigationLink(fullRoute,'整趟 Google 導航')}
     </div>
     ${missing?`<p class="route-note">有 ${missing} 位乘客的上車點無法用於導航。</p>`:''}
@@ -272,9 +272,17 @@ function pickupList(trip,schedule=week(),people=data.state.people) {
     ${rows.map(({ride,rider,pickup})=>stopCard(rider,ride,pickup,ride.time||trip.start)).join('')||
     '<p class="muted ride-empty">這一程尚無乘客。</p>'}</section>`;
 }
-function maskedPickupList(stops) {
+function maskedPickupList(schedule,group) {
+  const parts=group.trips.map(t=>({
+    name:t.name,
+    stops:schedule.tripCounts?.find(item=>item.id===t.id)?.stops??0
+  }));
+  const totalStops=parts.reduce((sum,item)=>sum+item.stops,0);
+  const summary=parts.length>1
+    ? `${parts.map(p=>`${esc(p.name.replace(/^教會車\s*/,''))} <strong>${esc(p.stops)}</strong> 位`).join(' · ')}（共 ${esc(totalStops)} 位）`
+    : `本趟共 <strong>${esc(totalStops)}</strong> 位長輩搭車`;
   return `<section class="panel pickup-list pickup-locked-note">
-    <p class="pickup-locked-count">本趟共 <strong>${esc(stops)}</strong> 位長輩搭車</p>
+    <p class="pickup-locked-count">${summary}</p>
     <p class="muted small">為保護長輩個資，司機點上方按鈕輸入手機號碼即可查看上車地點與一鍵導航。</p>
   </section>`;
 }
@@ -295,7 +303,9 @@ function vehicleGroups(schedule,list=schedule?.trips||[]) {
     }
     map.get(key).trips.push(trip);
   }
-  return [...map.values()];
+  const groups=[...map.values()];
+  const privateCount=groups.filter(g=>g.key!=='church').length;
+  return groups.map(g=>({...g,tabLabel:g.key==='church'?'教會車':(privateCount===1?'自用車':g.label)}));
 }
 function vehicleProgressLine(schedule,list) {
   const groups=vehicleGroups(schedule,list);
@@ -305,15 +315,13 @@ function vehicleProgressLine(schedule,list) {
     const ret=clockTime(g.status.returnedAt);
     const text=ret?`${ret} 已送完`:dep?`${dep} 已出車`:'尚未出車';
     const cls=ret?'is-done':dep?'is-out':'';
-    return `<span class="vp-item">${esc(g.label)} <strong class="${cls}">${esc(text)}</strong></span>`;
+    return `<span class="vp-item">${esc(g.tabLabel)} <strong class="${cls}">${esc(text)}</strong></span>`;
   }).join('<span class="vp-sep" aria-hidden="true">·</span>');
   return `<div class="vehicle-progress-line" aria-label="各車進度"><span class="vp-label">各車進度：</span>${items}</div>`;
 }
-function vehicleCheckinCard(schedule,trip,list) {
-  if(!trip) return '';
-  const key=vehicleKey(trip);
-  const label=key==='church'?(trip.vehicle||'教會車'):(trip.vehicle||trip.name||trip.id);
-  const status=schedule.checkins?.[key]||{};
+function vehicleCheckinCard(schedule,group,list) {
+  if(!group) return '';
+  const {key,tabLabel,label,driverId,status}=group;
   const dep=clockTime(status.departedAt);
   const ret=clockTime(status.returnedAt);
   const canReport=!publicMode()||(guestPickup?.date===schedule.date&&Boolean(guestPhone));
@@ -329,8 +337,8 @@ function vehicleCheckinCard(schedule,trip,list) {
   return `<section class="panel vehicle-checkin-card" data-vehicle-key="${esc(key)}">
     <div class="vehicle-card-top">
       <div>
-        <div class="vehicle-card-meta">${esc(trip.name)}${trip.start?' · '+esc(trip.start):''}</div>
-        <div class="vehicle-card-driver">司機：<strong>${esc(driver(trip.driverId))}</strong></div>
+        <div class="vehicle-card-meta">${esc(tabLabel)}${label&&label!==tabLabel?' · '+esc(label):''}</div>
+        <div class="vehicle-card-driver">司機：<strong>${esc(driver(driverId))}</strong></div>
       </div>
       ${statusPill}
     </div>
@@ -345,17 +353,18 @@ function ridesPage() {
   if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
-  const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
+  const groups=vehicleGroups(w,list);
+  const activeGroup=groups.find(g=>g.key===selectedTrip||g.trips.some(item=>item.id===selectedTrip))||(!admin()?groups[0]:null);
   const head=`<div class="rides-compact-head"><div><h1 class="rides-date-title">${esc(toDate(w.date))}</h1><span class="rides-date-sub">本週接送</span></div>${publicMode()?'':`<div class="actions">${selectWeek()}</div>`}</div>`;
-  const tabs=`<div class="ride-tabs" role="group" aria-label="接送趟次">${admin()?`<button type="button" class="button" data-action="all-rides" aria-pressed="${!t}">搭乘確認</button>`:''}${list.map(item=>`<button type="button" class="button" data-action="trip" data-value="${esc(item.id)}" aria-pressed="${t?.id===item.id}">${esc(item.name)}</button>`).join('')}</div>`;
-  if(t||!admin()) {
-    const trip=t||list[0];
-    const pickup=trip&&(publicMode()
+  const tabs=`<div class="ride-tabs" role="group" aria-label="接送車輛">${admin()?`<button type="button" class="button" data-action="all-rides" aria-pressed="${!activeGroup}">搭乘確認</button>`:''}${groups.map(g=>`<button type="button" class="button" data-action="trip" data-value="${esc(g.key)}" aria-pressed="${activeGroup?.key===g.key}">${esc(g.tabLabel)}</button>`).join('')}</div>`;
+  if(activeGroup||!admin()) {
+    const group=activeGroup||groups[0];
+    const pickup=group&&(publicMode()
       ?guestPickup?.date===w.date
-        ?pickupList(trip,guestPickup,guestPickup.people)
-        :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
-      :pickupList(trip));
-    return head+browserHint+tabs+(trip?`${vehicleCheckinCard(w,trip,list)}${pickup}`:
+        ?group.trips.map(t=>pickupList(t,guestPickup,guestPickup.people,group.trips.length>1?t.name:'去程上車')).join('')
+        :maskedPickupList(w,group)
+      :group.trips.map(t=>pickupList(t,w,data.state.people,group.trips.length>1?t.name:'去程上車')).join(''));
+    return head+browserHint+tabs+(group?`${vehicleCheckinCard(w,group,list)}${pickup}`:
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
