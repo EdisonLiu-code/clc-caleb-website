@@ -7,6 +7,11 @@ for(const [path,file,type] of [
   ['/admin-login.js','admin-login.js','text/javascript; charset=utf-8'],
   ['/google-login.js','google-login.js','text/javascript; charset=utf-8'],
   ['/styles.css','styles.css','text/css; charset=utf-8'],
+  ['/manifest.webmanifest','manifest.webmanifest','application/manifest+json; charset=utf-8'],
+  ['/sw.js','sw.js','text/javascript; charset=utf-8'],
+  ['/apple-touch-icon.png','apple-touch-icon.png','image/png'],
+  ['/icon-192.png','icon-192.png','image/png'],
+  ['/icon-512.png','icon-512.png','image/png'],
   ['/caleb-vision.jpg','caleb-vision.jpg','image/jpeg'],
   ['/caleb-verse-art.webp','caleb-verse-art.webp','image/webp'],
   ['/caleb-intro.mp4','caleb-intro.mp4','video/mp4']
