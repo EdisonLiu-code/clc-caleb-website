@@ -28,6 +28,7 @@ async function editDispatchRoster(request, db) {
       week.rides=[...rides.values()];
     }
   }
+  normalizeChurchSecondTrips(state);
   return json(await saveState(db,body.revision,withDispatchSource(validateState(state,true),state.source)));
 }
 

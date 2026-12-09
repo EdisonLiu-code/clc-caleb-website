@@ -98,9 +98,41 @@ function validateState(state, fromExcel=false) {
   unique(weeks,'date');
   return {people,drivers,weeks};
 }
+function normalizeChurchSecondTrips(state) {
+  if(!state?.weeks?.length) return state;
+  let template=null;
+  const historical=new Map();
+  for(const w of [...state.weeks].sort((a,b)=>a.date.localeCompare(b.date))) {
+    const second=w.trips?.find(t=>t.id==='church-第二趟');
+    if(second) {
+      template={...second,actualOut:null,actualBack:null};
+      for(const r of w.rides||[]) {
+        if(r.status==='confirmed'&&(r.outTrip||r.backTrip)) historical.set(r.personId,r.outTrip||r.backTrip);
+      }
+    }
+  }
+  if(!template) return state;
+  const people=new Map((state.people||[]).map(p=>[p.id,p]));
+  for(const w of state.weeks) {
+    if(w.paused||!w.trips?.length) continue;
+    const firstIdx=w.trips.findIndex(t=>t.id==='church-第一趟');
+    if(firstIdx<0||w.trips.some(t=>t.id==='church-第二趟')) continue;
+    const first=w.trips[firstIdx];
+    w.trips.splice(firstIdx+1,0,{...template,driverId:first.driverId,vehicle:first.vehicle,actualOut:null,actualBack:null});
+    for(const r of w.rides||[]) {
+      if(r.status!=='confirmed') continue;
+      const usual=people.get(r.personId)?.defaultTrip||historical.get(r.personId)||'';
+      if(usual==='church-第二趟') {
+        if(r.outTrip==='church-第一趟') r.outTrip='church-第二趟';
+        if(r.backTrip==='church-第一趟') r.backTrip='church-第二趟';
+      }
+    }
+  }
+  return state;
+}
 async function getState(db) {
   const row=await db.prepare('SELECT revision,payload FROM transport_state WHERE id=1').first();
-  return row ? {revision:row.revision,state:JSON.parse(row.payload)} : {revision:0,state:structuredClone(seed)};
+  return row ? {revision:row.revision,state:normalizeChurchSecondTrips(JSON.parse(row.payload))} : {revision:0,state:structuredClone(seed)};
 }
 async function saveState(db, revision, state) {
   const payload=JSON.stringify(state);
