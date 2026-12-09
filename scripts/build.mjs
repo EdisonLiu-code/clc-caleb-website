@@ -12,6 +12,7 @@ for(const [path,file,type] of [
   ['/apple-touch-icon.png','apple-touch-icon.png','image/png'],
   ['/icon-192.png','icon-192.png','image/png'],
   ['/icon-512.png','icon-512.png','image/png'],
+  ['/og-preview.png','og-preview.png','image/png'],
   ['/caleb-vision.jpg','caleb-vision.jpg','image/jpeg'],
   ['/caleb-verse-art.webp','caleb-verse-art.webp','image/webp'],
   ['/caleb-intro.mp4','caleb-intro.mp4','video/mp4']
