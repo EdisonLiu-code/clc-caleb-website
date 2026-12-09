@@ -537,3 +537,12 @@ h2 { font-weight: 700; }
   .checkin-week-card{padding:12px}
   .checkin-times{grid-template-columns:1fr;gap:6px}
 }
+.install-home-btn{background:var(--pale);border-color:#b8d3f8;color:var(--primary);font-weight:700;min-height:44px}
+.install-home-btn:hover{background:#d7e9ff;border-color:#94bff5}
+.install-guide{display:grid;gap:10px;line-height:1.6}
+.install-guide p{margin:0}
+.install-steps{margin:0;padding-left:20px;display:grid;gap:8px}
+.install-steps li{padding-left:2px}
+@media (max-width: 760px) {
+  .install-home-btn{min-height:44px;padding:8px 12px;font-size:15px}
+}
