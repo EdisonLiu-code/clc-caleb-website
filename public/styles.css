@@ -500,23 +500,57 @@ h2 { font-weight: 700; }
   .form-grid{grid-template-columns:1fr}
   dialog input,dialog select,dialog textarea{font-size:16px;min-height:44px}
 }
-.vehicle-board{padding:13px 15px;margin-bottom:14px;max-width:760px}
-.vehicle-board-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;margin-bottom:10px}
-.vehicle-board-list{display:grid;gap:8px}
-.vehicle-board-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 10px;border-radius:12px;background:var(--surface-tint);border:1px solid var(--line)}
-.vehicle-checkin-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;max-width:760px;padding:14px 16px;margin-bottom:14px;background:linear-gradient(135deg,#f4f9ff,#eef8f3);border:1px solid #c5dcf6}
-.vehicle-checkin-info{flex:1 1 240px;min-width:0}
-.vehicle-checkin-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px}
+.vehicle-board{padding:11px 14px;margin-bottom:14px;max-width:760px}
+.vehicle-checkin-card{display:grid;gap:12px;max-width:760px;padding:16px;margin-bottom:14px;background:#fff;border:1px solid #d5e2f2}
+.vehicle-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.vehicle-card-meta{font-size:13px;font-weight:650;color:var(--muted)}
+.vehicle-card-driver{font-size:18px;margin-top:2px;color:var(--ink)}
+.vehicle-card-driver strong{font-weight:800}
 .vehicle-checkin-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.vehicle-checkin-btn{min-height:48px;padding:10px 18px;font-size:16px;border-radius:14px}
+.vehicle-checkin-btn{width:100%;min-height:48px;padding:10px 16px;font-size:15px;font-weight:750;border-radius:13px}
 .vehicle-checkin-btn.is-return{background:#146548;border-color:#146548}
 .vehicle-checkin-btn.is-return:hover{background:#0e4f38;border-color:#0e4f38}
 .vehicle-checkin-done{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:12px;background:var(--green-bg);color:var(--green);font-weight:750}
+.vehicle-progress-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding-top:10px;border-top:1px solid #edf2f8;font-size:12px;color:var(--muted)}
+.vehicle-board .vehicle-progress-line{padding-top:0;border-top:0}
+.vp-item strong{color:var(--ink);font-weight:700}
+.vp-item strong.is-out{color:#9a5b00}
+.vp-item strong.is-done{color:var(--green)}
+.vp-sep{color:#b7c4d6}
+.pickup-locked-note{padding:18px 16px;text-align:center;display:grid;gap:6px}
+.pickup-locked-count{margin:0;font-size:15px;font-weight:700;color:var(--ink)}
+.pickup-locked-note .small{margin:0;line-height:1.55}
+.rides-compact-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;max-width:760px;margin-bottom:12px}
+.rides-compact-head>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.rides-date-title{font-size:clamp(21px,3.2vw,28px);font-weight:800;line-height:1.2;margin:0}
+.rides-date-sub{font-size:13px;font-weight:650;color:var(--muted)}
+.topbar-brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);min-width:0}
+.topbar-brand .brand-mark{width:34px;height:34px;border-radius:10px;flex:none}
+.topbar-brand .brand-mark svg{width:19px;height:19px}
+.topbar-brand-text{display:grid;line-height:1.15;min-width:0}
+.topbar-brand-text strong{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar-brand-text small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .top-actions>.top-install-btn{background:#eaf3ff;border:1px solid #b8d3f8;color:var(--primary);font-weight:700;min-height:36px;padding:5px 10px;font-size:13px;border-radius:10px}
+.topbar .top-actions>.top-install-btn:hover{background:#d7e9ff}
+.more-menu-trigger{list-style:none;min-height:38px;min-width:38px;padding:6px 8px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+.more-menu-trigger::-webkit-details-marker{display:none}
+.more-menu-panel{min-width:176px;display:grid;gap:4px;padding:8px}
+.more-menu-panel .button{width:100%;justify-content:flex-start}
+.bottom-nav{display:none}
 @media (max-width: 760px) {
+  .topbar{padding:8px 12px}
+  .topbar .top-actions>.top-install-btn{min-height:38px;padding:5px 9px;font-size:12px}
+  .workspace-footer{display:none}
+  .workspace main{padding-bottom:calc(82px + env(safe-area-inset-bottom,0px))}
+  .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#fff;border-top:1px solid var(--line);box-shadow:0 -2px 10px rgba(16,43,73,.06);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+  .bottom-nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:650;color:var(--muted)}
+  .bottom-nav-item svg{width:20px;height:20px}
+  .bottom-nav-item.active{color:var(--primary);background:#eef5ff}
+  .ride-tabs{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));margin-bottom:12px}
+  .ride-tabs .button{min-height:40px;padding:6px 4px;font-size:14px;white-space:nowrap}
   .vehicle-board{padding:10px 12px;margin-bottom:10px}
-  .vehicle-checkin-card{padding:12px;margin-bottom:10px;gap:10px}
-  .vehicle-checkin-actions{width:100%}
-  .vehicle-checkin-btn{width:100%;min-height:50px;font-size:16px}
+  .vehicle-checkin-card{padding:14px;margin-bottom:12px;gap:10px}
+  .vehicle-checkin-btn{min-height:48px;font-size:15px}
 }
 .checkin-controls{margin-bottom:14px}
 .checkin-log-list{display:grid;gap:12px;max-width:860px}
@@ -537,13 +571,7 @@ h2 { font-weight: 700; }
   .checkin-week-card{padding:12px}
   .checkin-times{grid-template-columns:1fr;gap:6px}
 }
-.install-home-btn{background:#cf5600;border-color:#b24900;color:#fff;font-weight:750;min-height:44px;padding:8px 16px;box-shadow:0 3px 10px rgba(207,86,0,.3)}
-.install-home-btn:hover{background:#b24900;border-color:#9a3e00;color:#fff}
-.install-home-btn:active{background:#9a3e00}
 .install-guide{display:grid;gap:10px;line-height:1.6}
 .install-guide p{margin:0}
 .install-steps{margin:0;padding-left:20px;display:grid;gap:8px}
 .install-steps li{padding-left:2px}
-@media (max-width: 760px) {
-  .install-home-btn{min-height:46px;padding:10px 16px;font-size:16px;border-radius:12px}
-}
