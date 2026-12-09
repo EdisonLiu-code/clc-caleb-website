@@ -496,9 +496,11 @@ function dispatchRow(table,row,dates=[], selected='') {
     const ride=rides[i];
     const value=ride?.status==='confirmed'?String(Math.max(ride.outCount,ride.backCount)):
       ride?.status==='absent'?'0':ride?.status==='self'?'自行':'';
+    const options=[['',''],['1','1'],['0','0']];
+    if(value&&!options.some(([id])=>id===value)) options.push([value,value]);
     const dateClasses=['worksheet-date',i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
-    return '<td class="'+dateClasses+'"><input type="text" maxlength="4" data-date="'+w.date+'"'+
-      ' aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘人數')+'" value="'+esc(value)+'"'+(w.paused?' disabled':'')+'>'+
+    return '<td class="'+dateClasses+'"><select data-date="'+w.date+'"'+
+      ' aria-label="'+esc(w.date+' '+(row.name||'新列')+' 出席')+'"'+(w.paused?' disabled':'')+'>'+optionList(options,value)+'</select>'+
       (ride||!w.paused?'<button class="worksheet-detail" type="button" data-action="worksheet-ride" data-value="'+esc(row.id+'|'+w.date)+'" aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘明細')+'"'+(w.paused?' disabled':'')+'>⋯</button>':'')+'</td>';
   }).join('');
   return '<tr data-id="'+esc(row.id)+'"'+(row.inactive?' class="worksheet-inactive"':'')+'>'+
@@ -549,7 +551,7 @@ function roster() {
     ? '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">暫停搭車</span></th></tr>'+
       inactivePeople.map(p=>dispatchRow('people',p,dates,selected)).join('')
     : '';
-  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄輸入搭乘人數，0 表示不搭，留空表示待確認。')+worksheetTabs('/roster')+
+  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄可直接下拉選 1（搭車）、0（不搭）或留空（待確認），多人同行請點「⋯」。')+worksheetTabs('/roster')+
     '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
     '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
@@ -639,10 +641,11 @@ async function saveWorksheet(form) {
       }
       for(const input of tr.querySelectorAll('[data-date]')) {
         const {date}=input.dataset;
-        if(input.disabled || (input.value===input.defaultValue&&(date!==view.selected||weekTime===undefined))) continue;
+        const old=input.tagName==='SELECT'?([...input.options].find(o=>o.defaultSelected)?.value??''):input.defaultValue;
+        if(input.disabled || (input.value===old&&(date!==view.selected||weekTime===undefined))) continue;
         const w=view.dates.find(w=>w.date===date);
         const before=w.rides.find(r=>r.personId===id);
-        const ride=input.value!==input.defaultValue||!before?parseWorksheetRide(input.value,before,row,w):{...before};
+        const ride=input.value!==old||!before?parseWorksheetRide(input.value,before,row,w):{...before};
         if(date===view.selected&&weekTime!==undefined) ride.time=weekTime;
         if(!rides.has(date)) rides.set(date,[]);
         rides.get(date).push(ride);
