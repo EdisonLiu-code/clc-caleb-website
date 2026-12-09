@@ -139,19 +139,27 @@ function shell(path,content) {
   const guest=!data||publicMode();
   const role=data?.member.role;
   const account=data?.member.name||'';
+  const installTopBtn=!isStandalone()&&!embedded()?b('加到桌面','install','install-app','top-install-btn'):'';
+  const moreMenu=`<details class="account-details more-menu"><summary class="button quiet more-menu-trigger" aria-label="更多選單">${icon('menu')}</summary>
+    <div class="account-menu more-menu-panel">
+      ${loginButton('管理者登入','primary')}
+      ${publicNav.map(([href,name,symbol])=>a(name,symbol,href,'quiet')).join('')}
+    </div></details>`;
   return `<div class="shell"><aside class="side">${brand()}<nav aria-label="功能選單"><p class="nav-caption">同工專區</p>
     ${nav(mainNav,path)}${admin()?'<p class="nav-caption second">管理後台</p>'+nav(adminNav,path):''}</nav>
     <div class="side-bottom"><a href="${pageHref('/about')}" data-nav>${icon('external')} 團契介紹</a></div></aside>
     <div class="workspace"><header class="topbar"><div class="crumb">
-      ${b('','menu','menu','mobile-menu')}<span>福音車事工</span><span>›</span><strong class="crumb-title">${title}</strong></div>
-      <div class="top-actions">${a('返回首頁','home','/','primary')}
-        ${guest?loginButton():`<details class="account-details"><summary class="account"><span class="avatar">${esc(account.slice(0,1))}</span><span>${esc(account)} · ${labels[role]}</span></summary>
+      ${guest?'':b('','menu','menu','mobile-menu')}
+      <a class="topbar-brand" data-nav href="${pageHref('/')}"><span class="brand-mark">${icon('van')}</span><span class="topbar-brand-text"><strong>加樂福音車</strong><small>${esc(title)}</small></span></a></div>
+      <div class="top-actions">${installTopBtn}
+        ${guest?moreMenu:`<details class="account-details"><summary class="account"><span class="avatar">${esc(account.slice(0,1))}</span><span>${esc(account)} · ${labels[role]}</span></summary>
         <div class="account-menu">
         ${admin()&&data.teamLink?b('同工共用連結','copy','team-link','quiet'):''}
         ${['email','google'].includes(data?.member.loginProvider)?b('登出','user','admin-logout','quiet'):
           `<a href="${esc(data?.logoutUrl||'/signout-with-chatgpt?return_to=%2Fwelcome')}" target="_top" class="button quiet">登出</a>`}</div></details>`}</div>
-    </header>${guest?`<nav class="workspace-nav actions" aria-label="福音車功能">${mainNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'')).join('')}</nav>`:''}<main${path==='/rides'?' class="rides-main"':''}>${content}</main>
-    <footer class="workspace-footer actions">${publicNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'quiet')).join('')}</footer></div></div>`;
+    </header><main${path==='/rides'?' class="rides-main"':''}>${content}</main>
+    <footer class="workspace-footer actions">${publicNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'quiet')).join('')}</footer>
+    <nav class="bottom-nav" aria-label="主要功能">${mainNav.map(([href,name,symbol])=>`<a class="bottom-nav-item ${href===path?'active':''}" data-nav href="${pageHref(href)}" ${href===path?'aria-current="page"':''}>${icon(symbol)}<span>${name}</span></a>`).join('')}</nav></div></div>`;
 }
 // 手機以原頁啟動系統 App，避開內嵌瀏覽器可能攔截的新視窗。
 const touchDevice=()=>matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -265,14 +273,9 @@ function pickupList(trip,schedule=week(),people=data.state.people) {
     '<p class="muted ride-empty">這一程尚無乘客。</p>'}</section>`;
 }
 function maskedPickupList(stops) {
-  return `<section class="panel ride-panel pickup-list">
-    <div class="section-head"><h3>去程上車</h3></div>
-    <button type="button" class="pickup-mask" data-action="unlock-rides">
-      <span class="pickup-mask-preview" aria-hidden="true">
-        ${'<span class="pickup-mask-row"><span></span><span></span><span></span></span>'.repeat(Math.max(1,Math.min(6,stops)))}
-      </span>
-      <span class="pickup-mask-label">${icon('shield')} 點此查看接送名單</span>
-    </button>
+  return `<section class="panel pickup-list pickup-locked-note">
+    <p class="pickup-locked-count">本趟共 <strong>${esc(stops)}</strong> 位長輩搭車</p>
+    <p class="muted small">為保護長輩個資，司機點上方按鈕輸入手機號碼即可查看上車地點與一鍵導航。</p>
   </section>`;
 }
 function vehicleKey(trip) {
@@ -294,19 +297,19 @@ function vehicleGroups(schedule,list=schedule?.trips||[]) {
   }
   return [...map.values()];
 }
-function vehicleStatusBoard(schedule,list) {
+function vehicleProgressLine(schedule,list) {
   const groups=vehicleGroups(schedule,list);
   if(!groups.length) return '';
-  return `<section class="panel vehicle-board" aria-label="本週出車狀態">
-    <div class="vehicle-board-head"><strong>本週出車狀態</strong><span class="muted small">司機確認出車與回程送完後將同步推播 LINE 群組</span></div>
-    <div class="vehicle-board-list">${groups.map(g=>{
-      const dep=clockTime(g.status.departedAt);
-      const ret=clockTime(g.status.returnedAt);
-      const pill=ret?badge(dep+' 出車 · '+ret+' 已送完','green'):dep?badge(dep+' 已出車','amber'):badge('尚未出車','gray');
-      return `<div class="vehicle-board-item"><div><strong>${esc(g.label)}</strong><span class="muted small"> · ${esc(driver(g.driverId))}</span></div>${pill}</div>`;
-    }).join('')}</div></section>`;
+  const items=groups.map(g=>{
+    const dep=clockTime(g.status.departedAt);
+    const ret=clockTime(g.status.returnedAt);
+    const text=ret?`${ret} 已送完`:dep?`${dep} 已出車`:'尚未出車';
+    const cls=ret?'is-done':dep?'is-out':'';
+    return `<span class="vp-item">${esc(g.label)} <strong class="${cls}">${esc(text)}</strong></span>`;
+  }).join('<span class="vp-sep" aria-hidden="true">·</span>');
+  return `<div class="vehicle-progress-line" aria-label="各車進度"><span class="vp-label">各車進度：</span>${items}</div>`;
 }
-function vehicleCheckinCard(schedule,trip) {
+function vehicleCheckinCard(schedule,trip,list) {
   if(!trip) return '';
   const key=vehicleKey(trip);
   const label=key==='church'?(trip.vehicle||'教會車'):(trip.vehicle||trip.name||trip.id);
@@ -314,40 +317,36 @@ function vehicleCheckinCard(schedule,trip) {
   const dep=clockTime(status.departedAt);
   const ret=clockTime(status.returnedAt);
   const canReport=!publicMode()||(guestPickup?.date===schedule.date&&Boolean(guestPhone));
+  const statusPill=ret?badge(ret+' 已送完','green'):dep?badge(dep+' 已出車','amber'):badge('尚未出車','gray');
   const resetBtn=admin()&&(dep||ret)?b('重設狀態',null,'vehicle-checkin','quiet',key+'|reset'):'';
-  if(!canReport) {
-    return `<section class="panel vehicle-checkin-card"><div class="vehicle-checkin-info"><strong>${esc(label)} 出車回報</strong>
-      <p class="muted small">${ret?'本週接送已完成（'+esc(dep)+' 出車 → '+esc(ret)+' 送完）':dep?'已於 '+esc(dep)+' 出車，尚未回報回程送完':'尚未出車 · 司機請先點下方解鎖名單即可回報出車與推播 LINE 群組'}</p></div>
-      <div class="actions">${b('司機手機解鎖回報','shield','unlock-rides','primary')}</div></section>`;
-  }
-  const actionBtn=!dep
-    ? b('確認出車（推播 LINE 群組）','van','vehicle-checkin','primary vehicle-checkin-btn',key+'|depart')
-    : !ret
-      ? b('回程已送完（推播 LINE 群組）','shield','vehicle-checkin','primary vehicle-checkin-btn is-return',key+'|return')
-      : `<span class="vehicle-checkin-done">${icon('shield')}本週接送已完成</span>`;
-  const summary=ret
-    ? `已完成：${dep} 出車 → ${ret} 回程送完`
-    : dep
-      ? `已於 ${dep} 出車，最後回程全部送完後請點下方按鈕`
-      : `準備出發時請點下方按鈕，系統會自動通知 LINE 群組`;
+  const primaryAction=!canReport
+    ? b('司機手機解鎖（看名單＋回報出車）','shield','unlock-rides','primary vehicle-checkin-btn')
+    : !dep
+      ? b('確認出車（推播 LINE 群組）','van','vehicle-checkin','primary vehicle-checkin-btn',key+'|depart')
+      : !ret
+        ? b('回程已送完（推播 LINE 群組）','shield','vehicle-checkin','primary vehicle-checkin-btn is-return',key+'|return')
+        : `<span class="vehicle-checkin-done">${icon('shield')}本週接送已完成（${esc(dep)} → ${esc(ret)}）</span>`;
   return `<section class="panel vehicle-checkin-card" data-vehicle-key="${esc(key)}">
-    <div class="vehicle-checkin-info">
-      <div class="vehicle-checkin-title"><strong>${esc(label)} 出車回報</strong>${ret?badge('已送完','green'):dep?badge('已出車 '+dep,'amber'):badge('尚未出車','gray')}</div>
-      <p class="muted small">${esc(summary)}</p>
+    <div class="vehicle-card-top">
+      <div>
+        <div class="vehicle-card-meta">${esc(trip.name)}${trip.start?' · '+esc(trip.start):''}</div>
+        <div class="vehicle-card-driver">司機：<strong>${esc(driver(trip.driverId))}</strong></div>
+      </div>
+      ${statusPill}
     </div>
-    <div class="actions vehicle-checkin-actions">${actionBtn}${resetBtn}</div>
+    <div class="actions vehicle-checkin-actions">${primaryAction}${resetBtn}</div>
+    ${vehicleProgressLine(schedule,list)}
   </section>`;
 }
 function ridesPage() {
   const w=week(),list=trips();
-  const installBtn=!isStandalone()&&!embedded()?b('加到手機桌面','install','install-app','install-home-btn'):'';
-  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。',installBtn)+empty('這一週還沒有接送安排。');
-  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',installBtn+selectWeek())+empty('目前沒有接送紀錄。');
-  if(w.paused) return heading('本週接送',toDate(w.date),installBtn+selectWeek())+empty('本週休會。');
+  if(publicMode()&&(!w||w.date!==data.state.activeDate)) return heading('本週接送','查看本週已確認的接送乘客。')+empty('這一週還沒有接送安排。');
+  if(!w) return heading('本週接送','查看與確認乘客搭乘狀況。',selectWeek())+empty('目前沒有接送紀錄。');
+  if(w.paused) return heading('本週接送',toDate(w.date),selectWeek())+empty('本週休會。');
   const browserHint=touchDevice()&&(embedded()||inLineBrowser)
     ?`<div class="panel small">如果導航或撥號被內建瀏覽器攔截，請用 Safari 或 Chrome 開啟。${embedded()?'<a class="button quiet" href="'+pageHref('/rides')+'" target="_top">開啟完整頁面</a>':''}</div>`:'';
-  const board=vehicleStatusBoard(w,list);
   const t=list.find(item=>item.id===selectedTrip)||(!admin()?list[0]:null);
+  const head=`<div class="rides-compact-head"><div><h1 class="rides-date-title">${esc(toDate(w.date))}</h1><span class="rides-date-sub">本週接送</span></div>${publicMode()?'':`<div class="actions">${selectWeek()}</div>`}</div>`;
   const tabs=`<div class="ride-tabs" role="group" aria-label="接送趟次">${admin()?`<button type="button" class="button" data-action="all-rides" aria-pressed="${!t}">搭乘確認</button>`:''}${list.map(item=>`<button type="button" class="button" data-action="trip" data-value="${esc(item.id)}" aria-pressed="${t?.id===item.id}">${esc(item.name)}</button>`).join('')}</div>`;
   if(t||!admin()) {
     const trip=t||list[0];
@@ -356,15 +355,11 @@ function ridesPage() {
         ?pickupList(trip,guestPickup,guestPickup.people)
         :maskedPickupList(w.tripCounts?.find(item=>item.id===trip.id)?.stops??0)
       :pickupList(trip));
-    return heading('本週接送',toDate(w.date),installBtn+(publicMode()?'':selectWeek()))+
-      browserHint+board+tabs+(trip?`<div class="ride-trip-head">
-        <h2>${esc(trip.name)}</h2>
-        <div class="ride-driver-row"><span class="ride-driver-highlight">${icon('user')}司機 <strong>${esc(driver(trip.driverId))}</strong></span><span>${esc(trip.vehicle)}</span></div>
-      </div>${vehicleCheckinCard(w,trip)}${pickup}`:
+    return head+browserHint+tabs+(trip?`${vehicleCheckinCard(w,trip,list)}${pickup}`:
       empty('這一週沒有分配給你的趟次。'));
   }
   const confirmed=w.rides.filter(r=>r.status==='confirmed'&&(r.outTrip||r.backTrip)).length;
-  return heading('本週接送',toDate(w.date),installBtn+selectWeek())+browserHint+board+tabs+
+  return head+browserHint+tabs+`<section class="panel vehicle-board">${vehicleProgressLine(w,list)}</section>`+
     `<div class="section-head"><div><h2>搭乘確認</h2><p class="muted small">已確認並安排 ${confirmed} 位長輩</p></div>${a('編輯本週名單','edit','/roster')}</div>
     <section class="panel ride-panel ride-roster" aria-label="搭乘確認名單">
       ${data.state.people.filter(p=>!p.inactive).map(p=>{
