@@ -155,13 +155,14 @@ test('dispatch uses SR for drivers and keeps local riders, historical attendance
   const initial=await (await call('/api/state')).json();
   const original=initial.state.weeks[0];
   const first=original.rides[0];
-  const update={list:'people',revision:initial.revision,rows:[{id:'p1',home:'新地址',defaultTrip:'church-第一趟'}],
+  const update={list:'people',revision:initial.revision,rows:[{id:'p1',home:'新地址',group:'惠玲小組',defaultTrip:'church-第一趟'}],
     rides:[{date:original.date,rows:[{...first,pickup:'本週臨時地址'}]}]};
   assert.equal((await call('/api/dispatch-roster','PUT',update,'missing@example.test')).status,403);
   assert.equal((await call('/api/dispatch-roster','PUT',update)).status,200);
   assert.equal((await call('/api/dispatch-roster','PUT',update)).status,409);
   const after=await (await call('/api/state')).json();
   assert.equal(after.state.people[0].home,'新地址');
+  assert.equal(after.state.people[0].group,'惠玲小組');
   assert.equal(after.state.weeks[0].rides[0].pickup,'本週臨時地址');
   assert.equal(after.state.weeks[0].rides[1].status,original.rides[1].status);
 
