@@ -467,8 +467,21 @@ function safety() {
     `<div class="panel safety-guide">${guide.sections.map((section,index)=>`<details ${index===0?'open':''}><summary>${esc(section.title)}</summary>
     <ul>${section.lines.map(line=>'<li>'+esc(line)+'</li>').join('')}</ul></details>`).join('')}</div>`;
 }
+const elderGroupZones=[
+  ['翊婕牧區',['文寶小組','春梅小組','翊婕小組']],
+  ['金芳牧區',['文莜小組','月嬌小組','美鈴小組','美燕小組','家玲小組','淑美小組','惠玲小組']],
+  ['菡翎牧區',['菡翎小組','瑞君小組','夢凌小組','曉艾小組']],
+  ['培榮／文泉／健誠',['文泉小組','培榮小組','健誠小組']],
+  ['其他',['同工及其他']]
+];
+const allElderGroups=elderGroupZones.flatMap(([,list])=>list);
+function groupOptionsHtml(value='',emptyLabel='未設定小組') {
+  const custom=value&&!allElderGroups.includes(value)?`<option value="${esc(value)}" selected>${esc(value)}</option>`:'';
+  return `<option value=""${!value?' selected':''}>${esc(emptyLabel)}</option>`+custom+
+    elderGroupZones.map(([zone,list])=>`<optgroup label="${esc(zone)}">${list.map(g=>`<option value="${esc(g)}"${g===value?' selected':''}>${esc(g)}</option>`).join('')}</optgroup>`).join('');
+}
 const peopleFields=[
-  ['referenceTime','參考時間',5],['weekTime','本週時間',5],['name','姓名',60],['phone','手機',80],
+  ['referenceTime','參考時間',5],['weekTime','本週時間',5],['name','姓名',60],['group','小組'],['phone','手機',80],
   ['landline','市內電話',80],['home','地址',250],['note','注意事項',800]
 ];
 const extraPeopleFields=[['pickup','上車點地址',180],['companion','隨行人員',120],['defaultTrip','預設趟次'],['inactive','暫停搭車']];
@@ -478,7 +491,7 @@ const driverFields=[
   ['email','email',160],['note','備註',300],['plates','車牌',120],['inactive','暫停服事']
 ];
 let dispatchQuarter='',dispatchYear='',dispatchPreview=null,dispatchGrid=null;
-let rosterTab='rollcall',rollcallDate='',rollcallFilter='all',rollcallSearch='',peopleSearch='',driverSearch='',driverViewMode='cards',intakeFilter='new';
+let rosterTab='rollcall',rollcallDate='',rollcallFilter='all',rollcallSearch='',peopleSearch='',peopleGroupFilter='ALL',driverSearch='',driverViewMode='cards',intakeFilter='new';
 let rollcallDraft=new Map();
 const quarterKey=date=>date.slice(0,4)+'-Q'+Math.ceil(Number(date.slice(5,7))/3);
 const dispatchDefault=()=>{
@@ -508,6 +521,7 @@ function dispatchRow(table,row,dates=[], selected='') {
     const base=' data-field="'+key+'" aria-label="'+name+'"';
     const cellClass=key==='name'?' class="worksheet-sticky-name"':'';
     if(key==='inactive') return '<td'+cellClass+'><input type="checkbox"'+base+(value?' checked':'')+'></td>';
+    if(key==='group'&&table==='people') return '<td'+cellClass+'><select'+base+'>'+groupOptionsHtml(value,'—')+'</select></td>';
     if(key==='defaultTrip') return '<td'+cellClass+'><select'+base+'>'+optionList([['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],value)+'</select></td>';
     return '<td'+cellClass+'><input type="text"'+base+' maxlength="'+max+'" value="'+esc(value)+'"></td>';
   }).join('');
@@ -535,6 +549,7 @@ function editPersonDialog(id='') {
   const currentTrip=existing?personUsualTrip(existing,historical):(dispatchTripOptions()[0]?.id||'');
   showDialog(existing?`編輯長輩｜${existing.name}`:'新增長輩',
     input('姓名（必填）','name',existing?.name||'',{required:true,max:60})+
+    `<label>所屬小組<select name="group">${groupOptionsHtml(existing?.group||'')}</select></label>`+
     select('搭乘趟次','defaultTrip',[['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],currentTrip)+
     input('參考上車時間（例如 08:30）','referenceTime',existing?.referenceTime||'',{max:5})+
     input('手機','phone',existing?.phone||'',{type:'tel',max:80})+
@@ -551,6 +566,7 @@ function editPersonDialog(id='') {
       const row={
         ...(existing||{id:crypto.randomUUID()}),
         name,
+        group:(fields.group||'').trim(),
         defaultTrip:fields.defaultTrip||'',
         referenceTime:worksheetTime(fields.referenceTime||''),
         phone:fields.phone.trim(),
@@ -693,11 +709,11 @@ function rosterRollcallView() {
       const multi=isYes&&Number(current)>1?`（${current}位）`:'';
       const addr=p.pickup||p.home||'';
       const time=ride?.time||p.referenceTime||p.pickupTime||'';
-      const searchText=[p.name,addr,p.phone,title].join(' ').toLowerCase();
+      const searchText=[p.name,p.group||'',addr,p.phone,title].join(' ').toLowerCase();
       const hidden=query&&!searchText.includes(query)?' hidden':'';
       return `<div class="admin-card rollcall-card${dirty?' is-dirty':''}" data-search-card="${esc(searchText)}"${hidden}>
         <div class="rollcall-info">
-          <div class="rollcall-name-row"><strong>${esc(p.name)}</strong>${multi?badge(multi,'purple'):''}${dirty?'<span class="dirty-dot" title="尚未儲存"></span>':''}</div>
+          <div class="rollcall-name-row"><strong>${esc(p.name)}</strong>${p.group?badge(p.group,'teal'):''}${multi?badge(multi,'purple'):''}${dirty?'<span class="dirty-dot" title="尚未儲存"></span>':''}</div>
           <p class="muted small rollcall-meta">${[time,addr].filter(Boolean).map(esc).join(' · ')||'點右側明細可補充地址或時間'}</p>
         </div>
         <div class="rollcall-btns">
@@ -732,7 +748,7 @@ function rosterRollcallView() {
       <button type="button" class="button quiet rollcall-step" data-action="rollcall-step" data-value="1" ${idx>=openWeeks.length-1?'disabled':''} aria-label="下一週">▶</button>
     </section>
     <div class="admin-toolbar">
-      <input type="search" class="admin-search" data-card-search="rollcall" value="${esc(rollcallSearch)}" placeholder="搜尋長輩姓名或地址…">
+      <input type="search" class="admin-search" data-card-search="rollcall" value="${esc(rollcallSearch)}" placeholder="搜尋姓名、小組或地址…">
       <div class="filter-pills" role="group" aria-label="出席篩選">
         ${[['all','全部'],['pending','待確認'],['yes','搭車'],['no','不搭']].map(([k,text])=>`<button type="button" class="button ${rollcallFilter===k?'primary':'quiet'}" data-action="rollcall-filter" data-value="${k}">${text}</button>`).join('')}
       </div>
@@ -740,12 +756,31 @@ function rosterRollcallView() {
     ${groupsHtml||empty('沒有符合篩選條件的長輩。')}
     ${saveBar}`;
 }
+async function quickUpdatePersonGroup(id,group,selectEl) {
+  const person=data.state.people.find(p=>p.id===id);
+  if(!person) return;
+  const prev=person.group||'';
+  if(group===prev) return;
+  selectEl.disabled=true;
+  try {
+    await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[{...person,group}],rides:[]}});
+    await load();
+    toast(group?`已將「${person.name}」設為 ${group}`:`已清除「${person.name}」的小組註記`);
+  } catch(error) {
+    selectEl.value=prev;
+    toast(error.message);
+  } finally {
+    selectEl.disabled=false;
+  }
+}
 function rosterPeopleCardsView() {
   const titles=dispatchTripOptions();
   const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
   const query=peopleSearch.trim().toLowerCase();
-  const active=data.state.people.filter(p=>!p.inactive);
-  const paused=data.state.people.filter(p=>p.inactive);
+  const matchGroup=p=>peopleGroupFilter==='ALL'?true:peopleGroupFilter==='UNSET'?!p.group:p.group===peopleGroupFilter;
+  const filteredPeople=data.state.people.filter(matchGroup);
+  const active=filteredPeople.filter(p=>!p.inactive);
+  const paused=filteredPeople.filter(p=>p.inactive);
   const renderList=(list,isPaused)=>{
     if(!list.length) return '';
     return `<section class="admin-group" data-search-group>
@@ -755,11 +790,14 @@ function rosterPeopleCardsView() {
         const tripName=titles.find(t=>t.id===tripId)?.name||'未分趟';
         const addr=p.pickup||p.home||'尚未填寫地址';
         const phone=[p.phone,p.landline].filter(Boolean).join(' / ')||'未填電話';
-        const searchText=[p.name,tripName,addr,phone,p.note].join(' ').toLowerCase();
+        const searchText=[p.name,p.group||'',tripName,addr,phone,p.note].join(' ').toLowerCase();
         const hidden=query&&!searchText.includes(query)?' hidden':'';
         return `<article class="admin-card${isPaused?' is-paused':''}" data-search-card="${esc(searchText)}"${hidden}>
           <div class="admin-card-body">
             <div class="admin-card-title"><strong>${esc(p.name)}</strong>${badge(isPaused?'暫停搭車':tripName,isPaused?'gray':'purple')}${p.referenceTime?`<span class="muted small">${esc(p.referenceTime)}</span>`:''}</div>
+            <div class="person-group-row">
+              <select class="group-pill-select${p.group?' has-group':''}" data-quick-group="${esc(p.id)}" aria-label="${esc(p.name+' 所屬小組')}">${groupOptionsHtml(p.group||'','＋ 選擇小組')}</select>
+            </div>
             <p class="admin-card-line">${esc(addr)}</p>
             <p class="muted small admin-card-line">${esc(phone)}${p.companion?' · 隨行 '+esc(p.companion):''}</p>
             ${p.note?`<p class="muted small admin-card-note">${esc(p.note)}</p>`:''}
@@ -772,11 +810,15 @@ function rosterPeopleCardsView() {
       }).join('')}</div>
     </section>`;
   };
+  const filterOptions=`<option value="ALL"${peopleGroupFilter==='ALL'?' selected':''}>全部小組</option>`+
+    `<option value="UNSET"${peopleGroupFilter==='UNSET'?' selected':''}>尚未註記小組</option>`+
+    elderGroupZones.map(([zone,list])=>`<optgroup label="${esc(zone)}">${list.map(g=>`<option value="${esc(g)}"${g===peopleGroupFilter?' selected':''}>${esc(g)}</option>`).join('')}</optgroup>`).join('');
   return `<div class="admin-toolbar">
-      <input type="search" class="admin-search" data-card-search="people" value="${esc(peopleSearch)}" placeholder="搜尋姓名、電話或地址…">
+      <input type="search" class="admin-search" data-card-search="people" value="${esc(peopleSearch)}" placeholder="搜尋姓名、小組、電話或地址…">
+      <select id="people-group-filter" class="group-filter-select" aria-label="依小組篩選">${filterOptions}</select>
       ${b('新增長輩','plus','edit-person','primary','')}
     </div>
-    ${renderList(active,false)}${renderList(paused,true)}${!data.state.people.length?empty('尚無長輩資料，點上方「新增長輩」開始建立。'):''}`;
+    ${renderList(active,false)}${renderList(paused,true)}${!filteredPeople.length?empty(peopleGroupFilter==='ALL'?'尚無長輩資料，點上方「新增長輩」開始建立。':'這個小組目前沒有註記長輩。'):''}`;
 }
 function rosterTableView() {
   const initial=dispatchDefault();
@@ -1552,6 +1594,15 @@ window.addEventListener('beforeunload',event=>{
   if(worksheetDirty()) {event.preventDefault();event.returnValue='';}
 });
 app.addEventListener('change',event=>{
+  if(event.target.dataset.quickGroup) {
+    quickUpdatePersonGroup(event.target.dataset.quickGroup,event.target.value,event.target);
+    return;
+  }
+  if(event.target.id==='people-group-filter') {
+    peopleGroupFilter=event.target.value;
+    render();
+    return;
+  }
   if(event.target.id==='rollcall-date') {
     if(rollcallDraft.size) {
       event.target.value=rollcallDate;
