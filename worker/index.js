@@ -50,7 +50,7 @@ function validateState(state, fromExcel=false) {
       !Array.isArray(state.weeks) || state.people.length>500 || state.drivers.length>100 ||
       state.weeks.length>300) fail('資料結構有誤或超過目前可管理的筆數。');
   const people=state.people.map(p=>({
-    id:clean(p.id,50),name:clean(p.name,60),pickup:clean(p.pickup,180),
+    id:clean(p.id,50),name:clean(p.name,60),group:clean(p.group??'',80),pickup:clean(p.pickup,180),
     phone:clean(p.phone,80),note:clean(p.note,800),home:clean(p.home??'',250),
     pickupNav:clean(p.pickupNav??'',250),pickupLabel:clean(p.pickupLabel??'',80),landline:clean(p.landline??'',80),
     inactive:p.inactive===true,referenceTime:checkedTime(p.referenceTime??'',true),
