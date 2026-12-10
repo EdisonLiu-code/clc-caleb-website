@@ -756,23 +756,6 @@ function rosterRollcallView() {
     ${groupsHtml||empty('沒有符合篩選條件的長輩。')}
     ${saveBar}`;
 }
-async function quickUpdatePersonGroup(id,group,selectEl) {
-  const person=data.state.people.find(p=>p.id===id);
-  if(!person) return;
-  const prev=person.group||'';
-  if(group===prev) return;
-  selectEl.disabled=true;
-  try {
-    await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[{...person,group}],rides:[]}});
-    await load();
-    toast(group?`已將「${person.name}」設為 ${group}`:`已清除「${person.name}」的小組註記`);
-  } catch(error) {
-    selectEl.value=prev;
-    toast(error.message);
-  } finally {
-    selectEl.disabled=false;
-  }
-}
 function rosterPeopleCardsView() {
   const titles=dispatchTripOptions();
   const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
@@ -794,10 +777,7 @@ function rosterPeopleCardsView() {
         const hidden=query&&!searchText.includes(query)?' hidden':'';
         return `<article class="admin-card${isPaused?' is-paused':''}" data-search-card="${esc(searchText)}"${hidden}>
           <div class="admin-card-body">
-            <div class="admin-card-title"><strong>${esc(p.name)}</strong>${badge(isPaused?'暫停搭車':tripName,isPaused?'gray':'purple')}${p.referenceTime?`<span class="muted small">${esc(p.referenceTime)}</span>`:''}</div>
-            <div class="person-group-row">
-              <select class="group-pill-select${p.group?' has-group':''}" data-quick-group="${esc(p.id)}" aria-label="${esc(p.name+' 所屬小組')}">${groupOptionsHtml(p.group||'','＋ 選擇小組')}</select>
-            </div>
+            <div class="admin-card-title"><strong>${esc(p.name)}</strong>${p.group?badge(p.group,'teal'):''}${badge(isPaused?'暫停搭車':tripName,isPaused?'gray':'purple')}${p.referenceTime?`<span class="muted small">${esc(p.referenceTime)}</span>`:''}</div>
             <p class="admin-card-line">${esc(addr)}</p>
             <p class="muted small admin-card-line">${esc(phone)}${p.companion?' · 隨行 '+esc(p.companion):''}</p>
             ${p.note?`<p class="muted small admin-card-note">${esc(p.note)}</p>`:''}
@@ -1594,10 +1574,6 @@ window.addEventListener('beforeunload',event=>{
   if(worksheetDirty()) {event.preventDefault();event.returnValue='';}
 });
 app.addEventListener('change',event=>{
-  if(event.target.dataset.quickGroup) {
-    quickUpdatePersonGroup(event.target.dataset.quickGroup,event.target.value,event.target);
-    return;
-  }
   if(event.target.id==='people-group-filter') {
     peopleGroupFilter=event.target.value;
     render();
