@@ -202,10 +202,10 @@ test('roster worksheet renders all personal profile fields before attendance dat
   const {readFile}=await import('node:fs/promises');
   const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
   assert.match(source,/const allPeopleFields=\[\.\.\.peopleFields,\.\.\.extraPeopleFields\];/);
-  assert.match(source,/table==='people'\?cells\(allPeopleFields\)\+datesCells:cells\(driverFields\)/);
+  assert.match(source,/table==='people'\?cells\(allPeopleFields\)\+datesCells(\+totalCell)?:cells\(driverFields\)/);
   assert.match(source,/const headings=worksheetFields\(allPeopleFields\)\+dates\.map\(/);
   assert.match(source,/if\(p\.inactive\)\s*\{\s*inactivePeople\.push\(entry\);\s*continue;\s*\}/);
-  assert.match(source,/worksheetGrid\('people',headings,sections\+inactiveSection,dates\.length>0\)/);
+  assert.match(source,/worksheetGrid\('people',headings,sections\+inactiveSection,dates\.length>0(,weekTotals)?\)/);
   assert.match(source,/const orderedDrivers=\[\s*\.\.\.data\.state\.drivers\.filter\(row=>!row\.inactive\),\s*\.\.\.data\.state\.drivers\.filter\(row=>row\.inactive\)\s*\];/);
 });
 
@@ -348,4 +348,36 @@ test('LINE webhook verifies HMAC signature, binds new group via #綁定福音車
   assert.equal(calls.length,2);
   assert.equal(calls[1].url,'https://api.line.me/v2/bot/message/push');
   assert.equal(calls[1].body.to,newGroup);
+});
+
+test('dispatch-roster supports deleting elders and drivers cleanly',async()=>{
+  const DB=localDatabase();
+  const origin='https://staff.example.test';
+  const admin='admin@example.test';
+  const env={DB,BOOTSTRAP_OWNER:admin};
+  const call=(path,method='GET',body)=>worker.fetch(new Request(origin+path,{
+    method,
+    headers:{'oai-authenticated-user-email':admin,'oai-authenticated-user-id':admin,Origin:origin,...(body?{'Content-Type':'application/json'}:{})},
+    body:body?JSON.stringify(body):undefined
+  }),env);
+  const initial=await (await call('/api/state','GET')).json();
+  const targetPerson=initial.state.people[0];
+  const targetDriver=initial.state.drivers[0];
+  assert.ok(targetPerson&&targetDriver);
+
+  const delPersonRes=await call('/api/dispatch-roster','PUT',{
+    list:'people',revision:initial.revision,rows:[],deleteIds:[targetPerson.id],rides:[]
+  });
+  assert.equal(delPersonRes.status,200);
+  const afterPerson=await (await call('/api/state','GET')).json();
+  assert.equal(afterPerson.state.people.some(p=>p.id===targetPerson.id),false);
+  assert.equal(afterPerson.state.weeks.some(w=>w.rides.some(r=>r.personId===targetPerson.id)),false);
+
+  const delDriverRes=await call('/api/dispatch-roster','PUT',{
+    list:'drivers',revision:afterPerson.revision,rows:[],deleteIds:[targetDriver.id]
+  });
+  assert.equal(delDriverRes.status,200);
+  const afterDriver=await (await call('/api/state','GET')).json();
+  assert.equal(afterDriver.state.drivers.some(d=>d.id===targetDriver.id),false);
+  assert.equal(afterDriver.state.weeks.some(w=>w.trips.some(t=>t.driverId===targetDriver.id)),false);
 });

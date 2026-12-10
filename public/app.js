@@ -157,7 +157,7 @@ function shell(path,content) {
         ${admin()&&data.teamLink?b('同工共用連結','copy','team-link','quiet'):''}
         ${['email','google'].includes(data?.member.loginProvider)?b('登出','user','admin-logout','quiet'):
           `<a href="${esc(data?.logoutUrl||'/signout-with-chatgpt?return_to=%2Fwelcome')}" target="_top" class="button quiet">登出</a>`}</div></details>`}</div>
-    </header><main${path==='/rides'?' class="rides-main"':''}>${content}</main>
+    </header>${admin()?`<nav class="admin-strip" aria-label="管理後台快捷">${adminNav.map(([href,name,symbol])=>`<a class="admin-strip-item ${href===path?'active':''}" data-nav href="${pageHref(href)}" ${href===path?'aria-current="page"':''}>${icon(symbol)}<span>${name}</span></a>`).join('')}</nav>`:''}<main${path==='/rides'?' class="rides-main"':''}>${content}</main>
     <footer class="workspace-footer actions">${publicNav.map(([href,name,symbol])=>a(name,symbol,href,path===href?'primary':'quiet')).join('')}</footer>
     <nav class="bottom-nav" aria-label="主要功能">${mainNav.map(([href,name,symbol])=>`<a class="bottom-nav-item ${href===path?'active':''}" data-nav href="${pageHref(href)}" ${href===path?'aria-current="page"':''}>${icon(symbol)}<span>${name}</span></a>`).join('')}</nav></div></div>`;
 }
@@ -478,6 +478,8 @@ const driverFields=[
   ['email','email',160],['note','備註',300],['plates','車牌',120],['inactive','暫停服事']
 ];
 let dispatchQuarter='',dispatchYear='',dispatchPreview=null,dispatchGrid=null;
+let rosterTab='rollcall',rollcallDate='',rollcallFilter='all',rollcallSearch='',peopleSearch='',driverSearch='',driverViewMode='cards',intakeFilter='new';
+let rollcallDraft=new Map();
 const quarterKey=date=>date.slice(0,4)+'-Q'+Math.ceil(Number(date.slice(5,7))/3);
 const dispatchDefault=()=>{
   const today=quarterKey(taipeiToday());
@@ -489,6 +491,14 @@ const worksheetTabs=path=>'<nav class="actions worksheet-tabs" aria-label="名�
 const dispatchTripOptions=()=>[...new Map(data.state.weeks.flatMap(w=>w.trips).map(t=>[t.id,t])).values()];
 function optionList(items,value) {
   return items.map(([id,label])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(label)+'</option>').join('');
+}
+function personUsualTrip(person,historical) {
+  const trip=person.defaultTrip??historical.flatMap(w=>w.rides).find(r=>r.personId===person.id&&(r.outTrip||r.backTrip));
+  return typeof trip==='string'?trip:trip?.outTrip||trip?.backTrip||'';
+}
+function rideSimpleValue(ride) {
+  return ride?.status==='confirmed'?String(Math.max(ride.outCount,ride.backCount)):
+    ride?.status==='absent'?'0':ride?.status==='self'?'自行':'';
 }
 function dispatchRow(table,row,dates=[], selected='') {
   const rides=table==='people'?dates.map(w=>w.rides.find(r=>r.personId===row.id)):[];
@@ -503,8 +513,7 @@ function dispatchRow(table,row,dates=[], selected='') {
   }).join('');
   const datesCells=dates.map((w,i)=>{
     const ride=rides[i];
-    const value=ride?.status==='confirmed'?String(Math.max(ride.outCount,ride.backCount)):
-      ride?.status==='absent'?'0':ride?.status==='self'?'自行':'';
+    const value=rideSimpleValue(ride);
     const options=[['',''],['1','1'],['0','0']];
     if(value&&!options.some(([id])=>id===value)) options.push([value,value]);
     const dateClasses=['worksheet-date',i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
@@ -512,18 +521,269 @@ function dispatchRow(table,row,dates=[], selected='') {
       ' aria-label="'+esc(w.date+' '+(row.name||'新列')+' 出席')+'"'+(w.paused?' disabled':'')+'>'+optionList(options,value)+'</select>'+
       (ride||!w.paused?'<button class="worksheet-detail" type="button" data-action="worksheet-ride" data-value="'+esc(row.id+'|'+w.date)+'" aria-label="'+esc(w.date+' '+(row.name||'新列')+' 搭乘明細')+'"'+(w.paused?' disabled':'')+'>⋯</button>':'')+'</td>';
   }).join('');
+  const totalTrips=table==='people'?rides.filter(r=>r?.status==='confirmed').length:0;
+  const totalCell=table==='people'&&dates.length?`<td class="worksheet-total-cell">${totalTrips}</td>`:'';
   return '<tr data-id="'+esc(row.id)+'"'+(row.inactive?' class="worksheet-inactive"':'')+'>'+
-    (table==='people'?cells(allPeopleFields)+datesCells:cells(driverFields))+'</tr>';
+    (table==='people'?cells(allPeopleFields)+datesCells+totalCell:cells(driverFields))+'</tr>';
 }
 function worksheetFields(fields) {
   return fields.map(([key,label])=>'<th scope="col"'+(key==='name'?' class="worksheet-sticky-name"':'')+'>'+esc(label)+'</th>').join('');
 }
-function roster() {
+function editPersonDialog(id='') {
+  const existing=id?data.state.people.find(p=>p.id===id):null;
+  const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
+  const currentTrip=existing?personUsualTrip(existing,historical):(dispatchTripOptions()[0]?.id||'');
+  showDialog(existing?`編輯長輩｜${existing.name}`:'新增長輩',
+    input('姓名（必填）','name',existing?.name||'',{required:true,max:60})+
+    select('搭乘趟次','defaultTrip',[['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],currentTrip)+
+    input('參考上車時間（例如 08:30）','referenceTime',existing?.referenceTime||'',{max:5})+
+    input('手機','phone',existing?.phone||'',{type:'tel',max:80})+
+    input('市內電話','landline',existing?.landline||'',{type:'tel',max:80})+
+    input('住家地址','home',existing?.home||'',{wide:true,max:250})+
+    input('上車點地址（與住家不同才需填）','pickup',existing?.pickup||'',{wide:true,max:180})+
+    input('隨行人員','companion',existing?.companion||'',{wide:true,max:120})+
+    area('注意事項','note',existing?.note||'',800)+
+    `<label class="wide dialog-check"><input type="checkbox" name="inactive" ${existing?.inactive?'checked':''}><span>暫停搭車（勾選後會移到名單最下方）</span></label>`,
+    async fields=>{
+      const name=fields.name.trim();
+      if(!name) throw Error('請填寫長輩姓名。');
+      const pickup=fields.pickup.trim();
+      const row={
+        ...(existing||{id:crypto.randomUUID()}),
+        name,
+        defaultTrip:fields.defaultTrip||'',
+        referenceTime:worksheetTime(fields.referenceTime||''),
+        phone:fields.phone.trim(),
+        landline:fields.landline.trim(),
+        home:fields.home.trim(),
+        pickup,
+        pickupNav:pickup!==existing?.pickup?pickup:(existing?.pickupNav||''),
+        pickupLabel:pickup!==existing?.pickup?'':(existing?.pickupLabel||''),
+        companion:fields.companion.trim(),
+        note:fields.note.trim(),
+        inactive:fields.inactive==='on'
+      };
+      await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[row],rides:[]}});
+      await load();
+      return existing?`已更新 ${name} 的資料。`:`已新增長輩 ${name}。`;
+    },existing?'儲存修改':'新增長輩');
+}
+function deletePersonDialog(id) {
+  const person=data.state.people.find(p=>p.id===id);
+  if(!person) return;
+  showDialog('刪除長輩資料',
+    `<p class="wide">確定要刪除「<strong>${esc(person.name)}</strong>」嗎？<br><span class="muted small">刪除後會一併移除此長輩的搭車紀錄。如果只是暫時不搭車，建議點「編輯」勾選「暫停搭車」即可。</span></p>`,
+    async()=>{
+      await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[],deleteIds:[id],rides:[]}});
+      rollcallDraft.delete(id);
+      await load();
+      return `已刪除 ${person.name}。`;
+    },'確認刪除');
+}
+function editDriverDialog(id='') {
+  const existing=id?data.state.drivers.find(d=>d.id===id):null;
+  showDialog(existing?`編輯司機｜${existing.name}`:'新增司機',
+    input('姓名（必填）','name',existing?.name||'',{required:true,max:60})+
+    input('手機','phone',existing?.phone||'',{type:'tel',max:80})+
+    input('小組','group',existing?.group||'',{max:80})+
+    input('狀態（例如 現役／備用）','status',existing?.status||'',{max:120})+
+    input('車款','model',existing?.model||'',{max:120})+
+    input('車牌','plates',existing?.plates||'',{max:120})+
+    input('Email','email',existing?.email||'',{type:'email',wide:true,max:160})+
+    area('備註','note',existing?.note||'',300)+
+    `<label class="wide dialog-check"><input type="checkbox" name="inactive" ${existing?.inactive?'checked':''}><span>暫停服事（勾選後會移到名單最下方）</span></label>`,
+    async fields=>{
+      const name=fields.name.trim();
+      if(!name) throw Error('請填寫司機姓名。');
+      const row={
+        ...(existing||{id:crypto.randomUUID()}),
+        name,
+        phone:fields.phone.trim(),
+        group:fields.group.trim(),
+        status:fields.status.trim(),
+        model:fields.model.trim(),
+        plates:fields.plates.trim(),
+        email:fields.email.trim(),
+        note:fields.note.trim(),
+        inactive:fields.inactive==='on'
+      };
+      await request('/api/dispatch-roster',{method:'PUT',body:{list:'drivers',revision:data.revision,rows:[row]}});
+      await load();
+      return existing?`已更新司機 ${name}。`:`已新增司機 ${name}。`;
+    },existing?'儲存修改':'新增司機');
+}
+function deleteDriverDialog(id) {
+  const item=data.state.drivers.find(d=>d.id===id);
+  if(!item) return;
+  showDialog('刪除司機',
+    `<p class="wide">確定要刪除司機「<strong>${esc(item.name)}</strong>」嗎？<br><span class="muted small">如果只是暫時休息，建議點「編輯」勾選「暫停服事」。</span></p>`,
+    async()=>{
+      await request('/api/dispatch-roster',{method:'PUT',body:{list:'drivers',revision:data.revision,rows:[],deleteIds:[id]}});
+      await load();
+      return `已刪除司機 ${item.name}。`;
+    },'確認刪除');
+}
+async function saveRollcall() {
+  if(!rollcallDraft.size) return;
+  const w=data.state.weeks.find(item=>item.date===rollcallDate&&!item.paused);
+  if(!w) throw Error('找不到可編輯的接送日期。');
+  const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
+  const rideRows=[];
+  for(const [personId,val] of rollcallDraft.entries()) {
+    const person=data.state.people.find(p=>p.id===personId);
+    if(!person) continue;
+    const entry={...person,defaultTrip:personUsualTrip(person,historical)};
+    const before=w.rides.find(r=>r.personId===personId);
+    rideRows.push(parseWorksheetRide(val,before,entry,w));
+  }
+  await request('/api/dispatch-roster',{method:'PUT',body:{list:'people',revision:data.revision,rows:[],rides:[{date:w.date,rows:rideRows}]}});
+  rollcallDraft.clear();
+  await load();
+  toast('已儲存點名！首頁「本週接送」已同步更新。');
+}
+function rosterRollcallView() {
+  const openWeeks=data.state.weeks.filter(w=>!w.paused).sort((a,b)=>a.date.localeCompare(b.date));
+  if(!openWeeks.length) return empty('目前尚無接送日期，請先到「同步加樂服事總表」讀取班表。');
+  if(!openWeeks.some(w=>w.date===rollcallDate)) {
+    const today=taipeiToday();
+    rollcallDate=openWeeks.find(w=>w.date>=today)?.date||openWeeks.at(-1).date;
+    rollcallDraft.clear();
+  }
+  const idx=openWeeks.findIndex(w=>w.date===rollcallDate);
+  const w=openWeeks[idx];
+  const titles=dispatchTripOptions();
+  const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
+  const activePeople=data.state.people.filter(p=>!p.inactive);
+  const entries=activePeople.map(p=>{
+    const ride=w.rides.find(r=>r.personId===p.id);
+    const orig=rideSimpleValue(ride);
+    const current=rollcallDraft.has(p.id)?rollcallDraft.get(p.id):orig;
+    const usual=personUsualTrip(p,historical);
+    const tripId=(ride?.status==='confirmed'&&(ride.outTrip||ride.backTrip))||usual||'';
+    return {person:p,ride,orig,current,dirty:rollcallDraft.has(p.id)&&current!==orig,tripId};
+  });
+  const yesCount=entries.filter(e=>/^[1-9]\d*$/.test(e.current)).length;
+  const noCount=entries.filter(e=>e.current==='0'||e.current==='自行').length;
+  const pendingCount=entries.length-yesCount-noCount;
+  const query=rollcallSearch.trim().toLowerCase();
+  const matchesFilter=e=>{
+    if(rollcallFilter==='yes') return /^[1-9]\d*$/.test(e.current);
+    if(rollcallFilter==='no') return e.current==='0'||e.current==='自行';
+    if(rollcallFilter==='pending') return !e.current;
+    return true;
+  };
+  const groupMap=new Map();
+  for(const e of entries) {
+    if(!matchesFilter(e)) continue;
+    if(!groupMap.has(e.tripId)) groupMap.set(e.tripId,[]);
+    groupMap.get(e.tripId).push(e);
+  }
+  const orderedIds=[...groupMap.keys()].sort((a,b)=>{
+    if(!a) return 1;
+    if(!b) return -1;
+    return titles.findIndex(t=>t.id===a)-titles.findIndex(t=>t.id===b);
+  });
+  const groupsHtml=orderedIds.map(tripId=>{
+    const list=groupMap.get(tripId);
+    const title=titles.find(t=>t.id===tripId)?.name||'未分趟';
+    const going=list.filter(e=>/^[1-9]\d*$/.test(e.current)).length;
+    const cards=list.map(({person:p,ride,current,dirty})=>{
+      const isYes=/^[1-9]\d*$/.test(current);
+      const isNo=current==='0';
+      const multi=isYes&&Number(current)>1?`（${current}位）`:'';
+      const addr=p.pickup||p.home||'';
+      const time=ride?.time||p.referenceTime||p.pickupTime||'';
+      const searchText=[p.name,addr,p.phone,title].join(' ').toLowerCase();
+      const hidden=query&&!searchText.includes(query)?' hidden':'';
+      return `<div class="admin-card rollcall-card${dirty?' is-dirty':''}" data-search-card="${esc(searchText)}"${hidden}>
+        <div class="rollcall-info">
+          <div class="rollcall-name-row"><strong>${esc(p.name)}</strong>${multi?badge(multi,'purple'):''}${dirty?'<span class="dirty-dot" title="尚未儲存"></span>':''}</div>
+          <p class="muted small rollcall-meta">${[time,addr].filter(Boolean).map(esc).join(' · ')||'點右側明細可補充地址或時間'}</p>
+        </div>
+        <div class="rollcall-btns">
+          <button type="button" class="button rollcall-btn ${isYes?'is-yes':''}" data-action="rollcall-toggle" data-value="${esc(p.id+'|1')}" aria-pressed="${isYes}">搭車</button>
+          <button type="button" class="button rollcall-btn ${isNo?'is-no':''}" data-action="rollcall-toggle" data-value="${esc(p.id+'|0')}" aria-pressed="${isNo}">不搭</button>
+          <button type="button" class="button quiet rollcall-more" data-action="worksheet-ride" data-value="${esc(p.id+'|'+w.date)}" aria-label="${esc(p.name+' 搭乘明細')}">⋯</button>
+        </div>
+      </div>`;
+    }).join('');
+    return `<section class="admin-group" data-search-group>
+      <div class="admin-group-head"><strong>${esc(title)}</strong><span class="muted small">${going} 位搭車 / 共 ${list.length} 位</span></div>
+      <div class="admin-card-list">${cards}</div>
+    </section>`;
+  }).join('');
+  const saveBar=rollcallDraft.size?`<div class="sticky-save-bar">
+    <div class="sticky-save-info"><strong>已修改 ${rollcallDraft.size} 筆</strong><span class="muted small">尚未儲存</span></div>
+    <div class="actions">
+      <button type="button" class="button quiet" data-action="rollcall-cancel">取消</button>
+      <button type="button" class="button primary" data-action="rollcall-save">儲存變更</button>
+    </div>
+  </div>`:'';
+  return `<section class="panel rollcall-week-bar">
+      <button type="button" class="button quiet rollcall-step" data-action="rollcall-step" data-value="-1" ${idx<=0?'disabled':''} aria-label="上一週">◀</button>
+      <div class="rollcall-week-center">
+        <select id="rollcall-date" aria-label="選擇點名日期" class="rollcall-date-select">${optionList(openWeeks.map(item=>[item.date,`${dateShort(item.date)}（${toDate(item.date).slice(-3)}）`]),w.date)}</select>
+        <div class="rollcall-stats">
+          <span class="stat-pill is-yes">搭車 ${yesCount}</span>
+          <span class="stat-pill is-no">不搭 ${noCount}</span>
+          <span class="stat-pill is-pending">待確認 ${pendingCount}</span>
+        </div>
+      </div>
+      <button type="button" class="button quiet rollcall-step" data-action="rollcall-step" data-value="1" ${idx>=openWeeks.length-1?'disabled':''} aria-label="下一週">▶</button>
+    </section>
+    <div class="admin-toolbar">
+      <input type="search" class="admin-search" data-card-search="rollcall" value="${esc(rollcallSearch)}" placeholder="搜尋長輩姓名或地址…">
+      <div class="filter-pills" role="group" aria-label="出席篩選">
+        ${[['all','全部'],['pending','待確認'],['yes','搭車'],['no','不搭']].map(([k,text])=>`<button type="button" class="button ${rollcallFilter===k?'primary':'quiet'}" data-action="rollcall-filter" data-value="${k}">${text}</button>`).join('')}
+      </div>
+    </div>
+    ${groupsHtml||empty('沒有符合篩選條件的長輩。')}
+    ${saveBar}`;
+}
+function rosterPeopleCardsView() {
+  const titles=dispatchTripOptions();
+  const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
+  const query=peopleSearch.trim().toLowerCase();
+  const active=data.state.people.filter(p=>!p.inactive);
+  const paused=data.state.people.filter(p=>p.inactive);
+  const renderList=(list,isPaused)=>{
+    if(!list.length) return '';
+    return `<section class="admin-group" data-search-group>
+      <div class="admin-group-head"><strong>${isPaused?'暫停搭車':'現行搭車長輩'}</strong><span class="muted small">${list.length} 位</span></div>
+      <div class="admin-card-list">${list.map(p=>{
+        const tripId=personUsualTrip(p,historical);
+        const tripName=titles.find(t=>t.id===tripId)?.name||'未分趟';
+        const addr=p.pickup||p.home||'尚未填寫地址';
+        const phone=[p.phone,p.landline].filter(Boolean).join(' / ')||'未填電話';
+        const searchText=[p.name,tripName,addr,phone,p.note].join(' ').toLowerCase();
+        const hidden=query&&!searchText.includes(query)?' hidden':'';
+        return `<article class="admin-card${isPaused?' is-paused':''}" data-search-card="${esc(searchText)}"${hidden}>
+          <div class="admin-card-body">
+            <div class="admin-card-title"><strong>${esc(p.name)}</strong>${badge(isPaused?'暫停搭車':tripName,isPaused?'gray':'purple')}${p.referenceTime?`<span class="muted small">${esc(p.referenceTime)}</span>`:''}</div>
+            <p class="admin-card-line">${esc(addr)}</p>
+            <p class="muted small admin-card-line">${esc(phone)}${p.companion?' · 隨行 '+esc(p.companion):''}</p>
+            ${p.note?`<p class="muted small admin-card-note">${esc(p.note)}</p>`:''}
+          </div>
+          <div class="admin-card-actions">
+            ${b('編輯','edit','edit-person','',p.id)}
+            ${b('刪除',null,'delete-person','danger',p.id)}
+          </div>
+        </article>`;
+      }).join('')}</div>
+    </section>`;
+  };
+  return `<div class="admin-toolbar">
+      <input type="search" class="admin-search" data-card-search="people" value="${esc(peopleSearch)}" placeholder="搜尋姓名、電話或地址…">
+      ${b('新增長輩','plus','edit-person','primary','')}
+    </div>
+    ${renderList(active,false)}${renderList(paused,true)}${!data.state.people.length?empty('尚無長輩資料，點上方「新增長輩」開始建立。'):''}`;
+}
+function rosterTableView() {
   const initial=dispatchDefault();
   dispatchYear ||= initial.slice(0,4);
   dispatchQuarter ||= initial.slice(-2);
   const key=dispatchYear+'-'+dispatchQuarter;
-  const dates=data.state.weeks.filter(w=>quarterKey(w.date)===key).sort((a,b)=>a.date.localeCompare(b.date));
+  const dates=data.state.weeks.filter(w=>dispatchQuarter==='ALL'?w.date.startsWith(dispatchYear+'-'):quarterKey(w.date)===key).sort((a,b)=>a.date.localeCompare(b.date));
   const selected=dates.some(w=>w.date===activeWeek&&!w.paused)?activeWeek:
     [...dates].reverse().find(w=>!w.paused&&w.date<=taipeiToday())?.date||dates.find(w=>!w.paused)?.date||'';
   const years=[...new Set([taipeiToday().slice(0,4),String(Number(taipeiToday().slice(0,4))+1),...data.state.weeks.map(w=>w.date.slice(0,4))])].sort();
@@ -545,9 +805,9 @@ function roster() {
   const headings=worksheetFields(allPeopleFields)+dates.map((w,i)=>{
     const headerClasses=[i===0?'worksheet-date-start':'',w.date===selected?'selected-date':''].filter(Boolean).join(' ');
     return '<th scope="col"'+(headerClasses?' class="'+headerClasses+'"':'')+'>'+esc(w.date.slice(5).replace('-','/'))+(w.paused?'<br>休會':'')+'</th>';
-  }).join('');
+  }).join('')+(dates.length?'<th scope="col" class="worksheet-total-head">累計</th>':'');
   const labels=[['church','教會車－長輩接送'],['private','自用車－長輩接送'],['other','未分趟']];
-  const span=allPeopleFields.length+dates.length;
+  const span=allPeopleFields.length+dates.length+(dates.length?1:0);
   dispatchGrid={table:'people',dates,selected};
   const sections=labels.map(([section,label])=>{
     const ids=[...groups.keys()].filter(id=>section==='other'?!/^(church|private)-/.test(id):id.startsWith(section+'-')).sort((a,b)=>titles.findIndex(t=>t.id===a)-titles.findIndex(t=>t.id===b));
@@ -560,12 +820,22 @@ function roster() {
     ? '<tr class="worksheet-band"><th scope="rowgroup" colspan="'+span+'"><span class="worksheet-sticky-label">暫停搭車</span></th></tr>'+
       inactivePeople.map(p=>dispatchRow('people',p,dates,selected)).join('')
     : '';
-  return heading('長輩接送','個人資料完整排在前方，出席日期在後方；日期欄直接下拉選 1（來回搭車）、0（不搭）或留空（待確認）。')+worksheetTabs('/roster')+
-    '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
-    '<nav class="actions" aria-label="季度">'+['Q1','Q2','Q3','Q4'].map(q=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+q+'</button>').join('')+'</nav>'+
+  const weekTotals=dates.length?`<tr class="worksheet-summary-row"><th scope="row" colspan="${allPeopleFields.length}"><span class="worksheet-sticky-label">每週總搭車人數</span></th>${dates.map(w=>{
+    const totalCount=w.paused?'休':w.rides.filter(r=>r.status==='confirmed').reduce((sum,r)=>sum+Math.max(r.outCount,r.backCount),0);
+    return `<td>${totalCount}</td>`;
+  }).join('')}<td class="worksheet-total-cell">${dates.reduce((sum,w)=>sum+(w.paused?0:w.rides.filter(r=>r.status==='confirmed').reduce((s,r)=>s+Math.max(r.outCount,r.backCount),0)),0)}</td></tr>`:'';
+  return '<div class="worksheet-controls"><label>年度 <select id="dispatch-year">'+optionList(years.map(y=>[y,y]),dispatchYear)+'</select></label>'+
+    '<nav class="actions" aria-label="季度">'+[['ALL','全年'],['Q1','Q1'],['Q2','Q2'],['Q3','Q3'],['Q4','Q4']].map(([q,text])=>'<button type="button" data-action="dispatch-quarter" data-value="'+q+'" class="button '+(q===dispatchQuarter?'primary':'')+'" aria-pressed="'+(q===dispatchQuarter)+'">'+text+'</button>').join('')+'</nav>'+
     (selected?'<label>本週時間所屬日期 <select id="dispatch-week">'+optionList(dates.filter(w=>!w.paused).map(w=>[w.date,w.date]),selected)+'</select></label>':'')+
-    '</div>'+(!dates.length?'<p class="muted">本季尚無接送日期。請先到「同步加樂服事總表」讀取班表。</p>':'')+
-    worksheetGrid('people',headings,sections+inactiveSection,dates.length>0);
+    '</div>'+(!dates.length?'<p class="muted">此區間尚無接送日期。請先到「同步加樂服事總表」讀取班表。</p>':'')+
+    worksheetGrid('people',headings,sections+inactiveSection,dates.length>0,weekTotals);
+}
+function roster() {
+  const modeTabs=`<div class="ride-tabs admin-mode-tabs" role="tablist" aria-label="長輩接送檢視模式">${[
+    ['rollcall','本週點名'],['people','長輩資料'],['table','整季／年度總表']
+  ].map(([id,text])=>`<button type="button" role="tab" class="button" data-action="roster-tab" data-value="${id}" aria-pressed="${rosterTab===id}">${text}</button>`).join('')}</div>`;
+  const body=rosterTab==='rollcall'?rosterRollcallView():rosterTab==='people'?rosterPeopleCardsView():rosterTableView();
+  return heading('長輩接送','點「搭車／不搭」即可完成本週點名；長輩名冊與整季統計隨時一鍵切換。')+modeTabs+body;
 }
 function driverRoster() {
   dispatchGrid={table:'drivers'};
@@ -573,10 +843,44 @@ function driverRoster() {
     ...data.state.drivers.filter(row=>!row.inactive),
     ...data.state.drivers.filter(row=>row.inactive)
   ];
-  return heading('司機名單','編輯司機聯絡資料與車輛資料。每週實際排班由 SR 服事表同步。')+worksheetTabs('/drivers')+
-    worksheetGrid('drivers',worksheetFields(driverFields),orderedDrivers.map(row=>dispatchRow('drivers',row)).join(''));
+  const toggleBtn=b(driverViewMode==='cards'?'整表檢視':'卡片檢視',null,'driver-view-mode','quiet');
+  if(driverViewMode==='table') {
+    return heading('司機名單','編輯司機聯絡資料與車輛資料。每週實際排班由 SR 服事表同步。',toggleBtn)+
+      worksheetGrid('drivers',worksheetFields(driverFields),orderedDrivers.map(row=>dispatchRow('drivers',row)).join(''));
+  }
+  const query=driverSearch.trim().toLowerCase();
+  const active=orderedDrivers.filter(d=>!d.inactive);
+  const paused=orderedDrivers.filter(d=>d.inactive);
+  const renderGroup=(list,isPaused)=>{
+    if(!list.length) return '';
+    return `<section class="admin-group" data-search-group>
+      <div class="admin-group-head"><strong>${isPaused?'暫停服事司機':'現行司機'}</strong><span class="muted small">${list.length} 位</span></div>
+      <div class="admin-card-list">${list.map(d=>{
+        const searchText=[d.name,d.phone,d.group,d.model,d.plates,d.status,d.email,d.note].join(' ').toLowerCase();
+        const hidden=query&&!searchText.includes(query)?' hidden':'';
+        return `<article class="admin-card${isPaused?' is-paused':''}" data-search-card="${esc(searchText)}"${hidden}>
+          <div class="admin-card-body">
+            <div class="admin-card-title"><strong>${esc(d.name)}</strong>${d.status?badge(d.status,isPaused?'gray':'green'):''}${d.group?badge(d.group,'purple'):''}</div>
+            <p class="admin-card-line">${esc(d.phone||'未填手機')}${d.model||d.plates?' · '+esc([d.model,d.plates].filter(Boolean).join(' ')) :''}</p>
+            ${d.email?`<p class="muted small admin-card-line">${esc(d.email)}</p>`:''}
+            ${d.note?`<p class="muted small admin-card-note">${esc(d.note)}</p>`:''}
+          </div>
+          <div class="admin-card-actions">
+            ${b('編輯','edit','edit-driver','',d.id)}
+            ${b('刪除',null,'delete-driver','danger',d.id)}
+          </div>
+        </article>`;
+      }).join('')}</div>
+    </section>`;
+  };
+  return heading('司機名單','快速搜尋、新增、修改或刪除司機聯絡與車輛資料。',toggleBtn)+
+    `<div class="admin-toolbar">
+      <input type="search" class="admin-search" data-card-search="drivers" value="${esc(driverSearch)}" placeholder="搜尋司機姓名、手機、小組或車牌…">
+      ${b('新增司機','plus','edit-driver','primary','')}
+    </div>
+    ${renderGroup(active,false)}${renderGroup(paused,true)}${!orderedDrivers.length?empty('尚無司機資料，點上方「新增司機」建立。'):''}`;
 }
-function worksheetGrid(table,head,rows,hasDates=false) {
+function worksheetGrid(table,head,rows,hasDates=false,footerRows='') {
   return '<form id="dispatch-grid" data-table="'+table+'"><div class="actions worksheet-tools">'+
     '<button class="button" type="button" data-action="worksheet-add">新增一列</button>'+
     '<button class="button primary" type="submit">儲存變更</button>'+
@@ -585,9 +889,10 @@ function worksheetGrid(table,head,rows,hasDates=false) {
       '<button class="button quiet" type="button" data-action="worksheet-jump" data-value="dates">前往日期欄</button></div>':'')+
     '<span data-grid-status role="status" aria-live="polite"></span></div>'+
     '<div class="table-wrap worksheet-wrap"><table class="worksheet worksheet-'+table+'"><thead><tr>'+head+
-    '</tr></thead><tbody>'+rows+'</tbody></table></div></form>';
+    '</tr></thead><tbody>'+rows+'</tbody>'+(footerRows?'<tfoot>'+footerRows+'</tfoot>':'')+'</table></div></form>';
 }
 function worksheetDirty(form=document.querySelector('#dispatch-grid')) {
+  if(rollcallDraft.size>0) return true;
   return !!form&&[...form.querySelectorAll('input,select')].some(el=>el.type==='checkbox'?el.checked!==el.defaultChecked:
     el.tagName==='SELECT'?el.value!==[...el.options].find(o=>o.defaultSelected)?.value:el.value!==el.defaultValue);
 }
@@ -673,7 +978,7 @@ async function saveWorksheet(form) {
   finally {button.disabled=false;}
 }
 function editWorksheetRide(value) {
-  if(worksheetDirty()) throw Error('請先儲存工作表變更，再開啟搭乘明細。');
+  if(worksheetDirty()) throw Error('請先儲存變更，再開啟搭乘明細。');
   const [id,date]=value.split('|');
   const p=data.state.people.find(row=>row.id===id);
   const w=data.state.weeks.find(row=>row.date===date&&!row.paused);
@@ -745,10 +1050,15 @@ async function applySr() {
 let membersCache=null,intakeCache=null;
 function members() {
   return heading('管理人員權限','新增帳號後，對方可使用登記的 Google 帳號登入網站。',b('新增帳號','plus','member','primary'))+
-    (membersCache?`<div class="table-wrap"><table><thead><tr><th>姓名</th><th>登入電郵</th><th>角色</th><th>綁定司機</th><th>操作</th></tr></thead><tbody>
-    ${membersCache.members.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${badge(labels[m.role],'purple')}</td><td>${m.driver_id?esc(driver(m.driver_id)):'—'}</td>
-    <td>${b('編輯','edit','member','',m.email)}${m.email!==membersCache.self?b('移除',null,'remove-member','danger',m.email):''}</td></tr>`).join('')}</tbody></table></div>`:empty('正在讀取同工帳號…'))+
-    '<div class="panel"><h3>網站角色</h3><p>管理員可維護名冊、班次、申請與權限。聯絡同工可更新每週搭乘。司機只可查閱及回報自己負責的趟次。</p></div>';
+    (membersCache?`<div class="admin-card-list">${membersCache.members.map(m=>`<article class="admin-card">
+      <div class="admin-card-body">
+        <div class="admin-card-title"><span class="avatar">${esc(m.name.slice(0,1))}</span><strong>${esc(m.name)}</strong>${badge(labels[m.role],'purple')}</div>
+        <p class="admin-card-line">${esc(m.email)}</p>
+        ${m.driver_id?`<p class="muted small admin-card-line">綁定司機：${esc(driver(m.driver_id))}</p>`:''}
+      </div>
+      <div class="admin-card-actions">${b('編輯','edit','member','',m.email)}${m.email!==membersCache.self?b('移除',null,'remove-member','danger',m.email):''}</div>
+    </article>`).join('')}</div>`:empty('正在讀取同工帳號…'))+
+    '<div class="panel" style="margin-top:14px"><h3>網站角色</h3><p>管理員可維護名冊、班次、申請與權限。聯絡同工可更新每週搭乘。司機只可查閱及回報自己負責的趟次。</p></div>';
 }
 let checkinLogYear='',checkinLogQuarter='',checkinLogOnlyRecorded=false;
 function checkinLog() {
@@ -804,11 +1114,23 @@ function checkinLog() {
     `<div class="checkin-log-list">${cards||empty(checkinLogOnlyRecorded?'這個區間尚無司機出車紀錄。':'這個區間尚未安排接送日期。')}</div>`;
 }
 function intake() {
+  const items=intakeCache?.items||[];
+  const pendingCount=items.filter(m=>m.status!=='done').length;
+  const visible=intakeFilter==='new'?items.filter(m=>m.status!=='done'):items;
   return heading('接送與招募申請','查看從團契對外頁面送出的申請。')+
-    (intakeCache?`<div class="panel">${intakeCache.items.map(m=>`<div class="list-row"><span class="avatar">${esc(m.name.slice(0,1))}</span>
-      <div><strong>${esc(m.name)} · ${m.kind==='ride'?'接送申請':'司機報名'}</strong><p>${esc(m.phone)}　${esc(m.note)}</p>
-      <p class="muted small">${esc(m.created_at.slice(0,10))}</p></div>${badge(m.status==='done'?'已處理':'待處理',m.status==='done'?'green':'amber')}
-      ${b(m.status==='done'?'重開':'標為完成',null,'intake-status','',m.id)}</div>`).join('')||'<p class="muted">目前沒有申請。</p>'}</div>`:empty('正在讀取申請…'));
+    `<div class="filter-pills" style="margin-bottom:12px" role="group" aria-label="申請狀態篩選">
+      <button type="button" class="button ${intakeFilter==='new'?'primary':'quiet'}" data-action="intake-filter" data-value="new">待處理（${pendingCount}）</button>
+      <button type="button" class="button ${intakeFilter==='all'?'primary':'quiet'}" data-action="intake-filter" data-value="all">全部（${items.length}）</button>
+    </div>`+
+    (intakeCache?(visible.length?`<div class="admin-card-list">${visible.map(m=>`<article class="admin-card${m.status==='done'?' is-paused':''}">
+      <div class="admin-card-body">
+        <div class="admin-card-title"><span class="avatar">${esc(m.name.slice(0,1))}</span><strong>${esc(m.name)}</strong>${badge(m.kind==='ride'?'接送申請':'司機報名','purple')}${badge(m.status==='done'?'已處理':'待處理',m.status==='done'?'green':'amber')}</div>
+        <p class="admin-card-line">${phoneLink(m.phone,'撥打')||esc(m.phone)}</p>
+        ${m.note?`<p class="admin-card-note">${esc(m.note)}</p>`:''}
+        <p class="muted small admin-card-line">申請日期：${esc(m.created_at.slice(0,10))}</p>
+      </div>
+      <div class="admin-card-actions">${b(m.status==='done'?'重開':'標為完成',null,'intake-status',m.status==='done'?'quiet':'primary',m.id)}</div>
+    </article>`).join('')}</div>`:empty(intakeFilter==='new'?'目前沒有待處理的申請。':'目前沒有任何申請。')):empty('正在讀取申請…'));
 }
 function publicContent(path) {
   if(path==='/about') return `<div class="caleb-story">
@@ -1030,6 +1352,42 @@ const actions={
     dispatchQuarter=q;
     render();
   },
+  'roster-tab':tab=>{
+    if(tab!==rosterTab&&worksheetDirty()) throw Error('請先儲存變更，再切換頁籤。');
+    rosterTab=tab;
+    render();
+  },
+  'rollcall-step':step=>{
+    if(rollcallDraft.size) throw Error('請先儲存或取消目前的點名修改。');
+    const openWeeks=data.state.weeks.filter(w=>!w.paused).sort((a,b)=>a.date.localeCompare(b.date));
+    const idx=openWeeks.findIndex(w=>w.date===rollcallDate)+Number(step);
+    if(openWeeks[idx]) {rollcallDate=openWeeks[idx].date;render();}
+  },
+  'rollcall-filter':f=>{rollcallFilter=f;render();},
+  'rollcall-toggle':value=>{
+    const [personId,target]=value.split('|');
+    const w=data.state.weeks.find(item=>item.date===rollcallDate&&!item.paused);
+    if(!w) return;
+    const orig=rideSimpleValue(w.rides.find(r=>r.personId===personId));
+    const current=rollcallDraft.has(personId)?rollcallDraft.get(personId):orig;
+    const isTarget=target==='1'?/^[1-9]\d*$/.test(current):current===target;
+    const next=isTarget?'':target;
+    if(next===orig) rollcallDraft.delete(personId);
+    else rollcallDraft.set(personId,next);
+    render();
+  },
+  'rollcall-save':saveRollcall,
+  'rollcall-cancel':()=>{rollcallDraft.clear();render();},
+  'edit-person':editPersonDialog,
+  'delete-person':deletePersonDialog,
+  'driver-view-mode':()=>{
+    if(driverViewMode==='table'&&worksheetDirty()) throw Error('請先儲存工作表變更，再切換檢視。');
+    driverViewMode=driverViewMode==='cards'?'table':'cards';
+    render();
+  },
+  'edit-driver':editDriverDialog,
+  'delete-driver':deleteDriverDialog,
+  'intake-filter':f=>{intakeFilter=f;render();},
   'checkin-quarter':q=>{checkinLogQuarter=q;render();},
   'checkin-only-recorded':()=>{checkinLogOnlyRecorded=!checkinLogOnlyRecorded;render();},
   'apply-sr':applySr,
@@ -1126,10 +1484,11 @@ app.addEventListener('click',async event=>{
   if(link&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0) {
     event.preventDefault();
     const path=readPath(new URL(link.href));
-    if(path!==currentPath()&&worksheetDirty()) {toast('請先儲存工作表變更。');return;}
+    if(path!==currentPath()&&worksheetDirty()) {toast('請先儲存變更。');return;}
     if(currentPath()==='/rides'&&path==='/roster'&&activeWeek) {
       dispatchYear=activeWeek.slice(0,4);
       dispatchQuarter=quarterKey(activeWeek).slice(-2);
+      rollcallDate=activeWeek;
     }
     if(isPickupPath(path)) selectedTrip=null;
     navigate(path);
@@ -1138,6 +1497,22 @@ app.addEventListener('click',async event=>{
   const button=event.target.closest('button[data-action]');
   if(!button) return;
   try {await actions[button.dataset.action]?.(button.dataset.value);} catch(error) {toast(error.message);}
+});
+app.addEventListener('input',event=>{
+  const search=event.target.closest('input[data-card-search]');
+  if(!search) return;
+  const target=search.dataset.cardSearch;
+  const q=search.value.trim().toLowerCase();
+  if(target==='rollcall') rollcallSearch=search.value;
+  else if(target==='people') peopleSearch=search.value;
+  else if(target==='drivers') driverSearch=search.value;
+  for(const card of app.querySelectorAll('[data-search-card]')) {
+    card.hidden=Boolean(q)&&!card.dataset.searchCard.includes(q);
+  }
+  for(const group of app.querySelectorAll('[data-search-group]')) {
+    const anyVisible=[...group.querySelectorAll('[data-search-card]')].some(el=>!el.hidden);
+    group.hidden=!anyVisible;
+  }
 });
 app.addEventListener('submit',event=>{
   if(event.target.id==='dispatch-grid') {
@@ -1177,6 +1552,16 @@ window.addEventListener('beforeunload',event=>{
   if(worksheetDirty()) {event.preventDefault();event.returnValue='';}
 });
 app.addEventListener('change',event=>{
+  if(event.target.id==='rollcall-date') {
+    if(rollcallDraft.size) {
+      event.target.value=rollcallDate;
+      toast('請先儲存或取消目前的點名修改。');
+      return;
+    }
+    rollcallDate=event.target.value;
+    render();
+    return;
+  }
   if(['dispatch-year','dispatch-week'].includes(event.target.id)) {
     if(worksheetDirty()) {
       event.target.value=event.target.id==='dispatch-year'?dispatchYear:dispatchGrid.selected;
