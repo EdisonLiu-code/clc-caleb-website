@@ -644,8 +644,5 @@ h2 { font-weight: 700; }
   .group-filter-select{flex:1 1 140px}
 }
 .badge.teal{background:#e4f5f2;color:#0e6559}
-.person-group-row{margin:2px 0 4px}
-.group-pill-select{min-height:36px;padding:4px 10px;border-radius:999px;border:1px dashed #b4c8e2;background:#f7faff;color:#47607d;font-size:14px;font-weight:700;cursor:pointer;max-width:100%}
-.group-pill-select.has-group{border-style:solid;border-color:#9dd6cc;background:#e6f6f3;color:#0d5f54}
 .group-filter-select{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px;font-weight:650;color:var(--ink)}
 .worksheet td:has([data-field="group"]){min-width:7.5rem}
