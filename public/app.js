@@ -269,7 +269,7 @@ function pickupList(trip,schedule=week(),people=data.state.people,sectionTitle='
     </div>
     ${missing?`<p class="route-note">有 ${missing} 位乘客的上車點無法用於導航。</p>`:''}
     ${addresses.length&&!fullRoute?'<p class="route-note">此趟無法一次帶入所有上車點，請使用各乘客的導航按鈕。</p>':''}
-    ${rows.map(({ride,rider,pickup})=>stopCard(rider,ride,pickup,ride.time||trip.start)).join('')||
+    ${rows.map(({ride,rider,pickup})=>stopCard(rider,ride,pickup,ride.time||rider.pickupTime||rider.referenceTime||trip.start)).join('')||
     '<p class="muted ride-empty">這一程尚無乘客。</p>'}</section>`;
 }
 function maskedPickupList(schedule,group) {
@@ -551,7 +551,7 @@ function editPersonDialog(id='') {
     input('姓名（必填）','name',existing?.name||'',{required:true,max:60})+
     `<label>所屬小組<select name="group">${groupOptionsHtml(existing?.group||'')}</select></label>`+
     select('搭乘趟次','defaultTrip',[['','未分趟'],...dispatchTripOptions().map(t=>[t.id,t.name])],currentTrip)+
-    input('參考上車時間（例如 08:30）','referenceTime',existing?.referenceTime||'',{max:5})+
+    `<label>上車時間<input name="referenceTime" type="time" value="${esc(worksheetTime(existing?.referenceTime||existing?.pickupTime||''))}"></label>`+
     input('手機','phone',existing?.phone||'',{type:'tel',max:80})+
     input('市內電話','landline',existing?.landline||'',{type:'tel',max:80})+
     input('住家地址','home',existing?.home||'',{wide:true,max:250})+
@@ -563,12 +563,14 @@ function editPersonDialog(id='') {
       const name=fields.name.trim();
       if(!name) throw Error('請填寫長輩姓名。');
       const pickup=fields.pickup.trim();
+      const pickupClock=worksheetTime(fields.referenceTime||'');
       const row={
         ...(existing||{id:crypto.randomUUID()}),
         name,
         group:(fields.group||'').trim(),
         defaultTrip:fields.defaultTrip||'',
-        referenceTime:worksheetTime(fields.referenceTime||''),
+        referenceTime:pickupClock,
+        pickupTime:pickupClock,
         phone:fields.phone.trim(),
         landline:fields.landline.trim(),
         home:fields.home.trim(),
@@ -1011,7 +1013,7 @@ function editWorksheetRide(value) {
     '</select></label>'+field(key+'Count',title+'人數',2)+field(key+'Companion',title+'隨行人員',120);
   showDialog(p.name+' '+date+' 搭乘明細',
     '<label>搭乘狀態<select name="status">'+optionList(Object.entries(statuses).map(([id,[label]])=>[id,label]),r.status)+'</select></label>'+
-    field('time','本週時間',5)+leg('out','去程')+leg('back','回程')+field('pickup','臨時上車地址',180)+
+    '<label>本週時間<input name="time" type="time" value="'+esc(worksheetTime(r.time||''))+'"></label>'+leg('out','去程')+leg('back','回程')+field('pickup','臨時上車地址',180)+
     field('dropoff','臨時下車地址',180)+field('note','本週備註',240),
     async values=>{
       const ride={...r,...values,time:worksheetTime(values.time)};
