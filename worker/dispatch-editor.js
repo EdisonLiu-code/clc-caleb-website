@@ -8,22 +8,33 @@ async function editDispatchRoster(request, db) {
   const body=await readBody(request,800_000);
   const {state}=await getState(db);
   if (!['people','drivers'].includes(body.list) || !Array.isArray(body.rows) || body.rows.some(row=>!row||typeof row.id!=='string')) fail('名單資料格式有誤。');
+  const deleteIds=Array.isArray(body.deleteIds)?body.deleteIds:[];
+  if (deleteIds.length>100 || deleteIds.some(id=>typeof id!=='string'||!id.trim())) fail('刪除資料格式有誤。');
   unique(body.rows,'id');
   const existing=new Map(state[body.list].map(row=>[row.id,row]));
   for (const row of body.rows) {
     existing.set(row.id,{...existing.get(row.id),...row});
   }
+  const removed=new Set(deleteIds);
+  for (const id of removed) existing.delete(id);
   state[body.list]=[...existing.values()];
+  if (removed.size) {
+    for (const week of state.weeks) {
+      if (body.list==='people') week.rides=week.rides.filter(r=>!removed.has(r.personId));
+      else for (const trip of week.trips) if (removed.has(trip.driverId)) trip.driverId='';
+    }
+  }
   if (body.list==='people') {
-    if (!Array.isArray(body.rides) || body.rides.length>100 || body.rides.some(change=>!change||!Array.isArray(change.rows)||change.rows.some(row=>!row||typeof row.personId!=='string'))) fail('搭乘資料格式有誤。');
-    unique(body.rides,'date');
-    for (const change of body.rides) {
+    const rideChanges=Array.isArray(body.rides)?body.rides:[];
+    if (rideChanges.length>100 || rideChanges.some(change=>!change||!Array.isArray(change.rows)||change.rows.some(row=>!row||typeof row.personId!=='string'))) fail('搭乘資料格式有誤。');
+    unique(rideChanges,'date');
+    for (const change of rideChanges) {
       const week=state.weeks.find(w=>w.date===change.date);
       if (!week || week.paused) fail('找不到可編輯的接送日期。',422);
       unique(change.rows,'personId');
       const rides=new Map(week.rides.map(r=>[r.personId,r]));
       for (const row of change.rows) {
-        rides.set(row.personId,{...rides.get(row.personId),...row});
+        if (!removed.has(row.personId)) rides.set(row.personId,{...rides.get(row.personId),...row});
       }
       week.rides=[...rides.values()];
     }
