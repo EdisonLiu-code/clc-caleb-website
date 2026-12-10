@@ -491,7 +491,7 @@ const driverFields=[
   ['email','email',160],['note','備註',300],['plates','車牌',120],['inactive','暫停服事']
 ];
 let dispatchQuarter='',dispatchYear='',dispatchPreview=null,dispatchGrid=null;
-let rosterTab='rollcall',rollcallDate='',rollcallFilter='all',rollcallSearch='',peopleSearch='',peopleGroupFilter='ALL',driverSearch='',driverViewMode='cards',intakeFilter='new';
+let rosterTab='rollcall',rollcallDate='',rollcallFilter='all',rollcallSearch='',peopleSearch='',peopleGroupFilter='ALL',peopleTripFilter='ALL',driverSearch='',driverViewMode='cards',intakeFilter='new';
 let rollcallDraft=new Map();
 const quarterKey=date=>date.slice(0,4)+'-Q'+Math.ceil(Number(date.slice(5,7))/3);
 const dispatchDefault=()=>{
@@ -763,7 +763,8 @@ function rosterPeopleCardsView() {
   const historical=[...data.state.weeks].sort((a,b)=>b.date.localeCompare(a.date));
   const query=peopleSearch.trim().toLowerCase();
   const matchGroup=p=>peopleGroupFilter==='ALL'?true:peopleGroupFilter==='UNSET'?!p.group:p.group===peopleGroupFilter;
-  const filteredPeople=data.state.people.filter(matchGroup);
+  const matchTrip=p=>peopleTripFilter==='ALL'?true:personUsualTrip(p,historical)===peopleTripFilter;
+  const filteredPeople=data.state.people.filter(p=>matchGroup(p)&&matchTrip(p));
   const active=filteredPeople.filter(p=>!p.inactive);
   const paused=filteredPeople.filter(p=>p.inactive);
   const renderList=(list,isPaused)=>{
@@ -792,15 +793,24 @@ function rosterPeopleCardsView() {
       }).join('')}</div>
     </section>`;
   };
+  const tripFilterOptions=optionList([
+    ['ALL','全部趟次'],
+    ['church-第一趟','教會車 第一趟'],
+    ['church-第二趟','教會車 第二趟'],
+    ['private-第一趟','自用車 第一趟']
+  ],peopleTripFilter);
   const filterOptions=`<option value="ALL"${peopleGroupFilter==='ALL'?' selected':''}>全部小組</option>`+
     `<option value="UNSET"${peopleGroupFilter==='UNSET'?' selected':''}>尚未註記小組</option>`+
     elderGroupZones.map(([zone,list])=>`<optgroup label="${esc(zone)}">${list.map(g=>`<option value="${esc(g)}"${g===peopleGroupFilter?' selected':''}>${esc(g)}</option>`).join('')}</optgroup>`).join('');
   return `<div class="admin-toolbar">
       <input type="search" class="admin-search" data-card-search="people" value="${esc(peopleSearch)}" placeholder="搜尋姓名、小組、電話或地址…">
-      <select id="people-group-filter" class="group-filter-select" aria-label="依小組篩選">${filterOptions}</select>
       ${b('新增長輩','plus','edit-person','primary','')}
+      <div class="admin-filter-row">
+        <select id="people-trip-filter" class="group-filter-select" aria-label="依趟次篩選">${tripFilterOptions}</select>
+        <select id="people-group-filter" class="group-filter-select" aria-label="依小組篩選">${filterOptions}</select>
+      </div>
     </div>
-    ${renderList(active,false)}${renderList(paused,true)}${!filteredPeople.length?empty(peopleGroupFilter==='ALL'?'尚無長輩資料，點上方「新增長輩」開始建立。':'這個小組目前沒有註記長輩。'):''}`;
+    ${renderList(active,false)}${renderList(paused,true)}${!filteredPeople.length?empty(peopleGroupFilter==='ALL'&&peopleTripFilter==='ALL'?'尚無長輩資料，點上方「新增長輩」開始建立。':'目前沒有符合篩選條件的長輩。'):''}`;
 }
 function rosterTableView() {
   const initial=dispatchDefault();
@@ -1576,6 +1586,11 @@ window.addEventListener('beforeunload',event=>{
   if(worksheetDirty()) {event.preventDefault();event.returnValue='';}
 });
 app.addEventListener('change',event=>{
+  if(event.target.id==='people-trip-filter') {
+    peopleTripFilter=event.target.value;
+    render();
+    return;
+  }
   if(event.target.id==='people-group-filter') {
     peopleGroupFilter=event.target.value;
     render();

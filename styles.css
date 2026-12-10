@@ -641,8 +641,8 @@ h2 { font-weight: 700; }
   .filter-pills{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
   .filter-pills .button{padding:6px 4px;justify-content:center}
   .worksheet-controls nav.actions{grid-template-columns:repeat(5,minmax(0,1fr))}
-  .group-filter-select{flex:1 1 140px}
 }
 .badge.teal{background:#e4f5f2;color:#0e6559}
-.group-filter-select{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px;font-weight:650;color:var(--ink)}
+.admin-filter-row{flex:1 0 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.group-filter-select{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px;font-weight:650;color:var(--ink)}
 .worksheet td:has([data-field="group"]){min-width:7.5rem}
